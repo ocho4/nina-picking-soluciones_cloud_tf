@@ -1,0 +1,101 @@
+/// Roles de usuario definidos para Nina Picking.
+enum Rol {
+  vendedor('vendedor', 'Vendedor'),
+  almacenero('almacenero', 'Almacenero'),
+  supervisor('supervisor', 'Supervisor'),
+  gerente('gerente', 'Gerente');
+
+  const Rol(this.valor, this.etiqueta);
+
+  /// Valor guardado en Firestore.
+  final String valor;
+  final String etiqueta;
+
+  static Rol? desde(String? valor) {
+    for (final r in Rol.values) {
+      if (r.valor == valor?.trim().toLowerCase()) return r;
+    }
+    return null;
+  }
+}
+
+/// Ciclo de vida de un pedido.
+enum EstadoPedido {
+  pendiente('pendiente', 'Pendiente'),
+  enPreparacion('en_preparacion', 'En preparación'),
+  preparado('preparado', 'Preparado'),
+  validado('validado', 'Validado'),
+  rechazado('rechazado', 'Rechazado'),
+  despachado('despachado', 'Despachado');
+
+  const EstadoPedido(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static EstadoPedido desde(String? valor) {
+    for (final e in EstadoPedido.values) {
+      if (e.valor == valor) return e;
+    }
+    return EstadoPedido.pendiente;
+  }
+}
+
+enum Prioridad {
+  alta('alta', 'Alta', 0),
+  media('media', 'Media', 1),
+  baja('baja', 'Baja', 2);
+
+  const Prioridad(this.valor, this.etiqueta, this.orden);
+
+  final String valor;
+  final String etiqueta;
+
+  /// Menor número = se atiende primero.
+  final int orden;
+
+  static Prioridad desde(String? valor) {
+    for (final p in Prioridad.values) {
+      if (p.valor == valor) return p;
+    }
+    return Prioridad.media;
+  }
+}
+
+enum CanalVenta {
+  presencial('presencial', 'Presencial'),
+  whatsapp('whatsapp', 'WhatsApp'),
+  telefono('telefono', 'Teléfono'),
+  redesSociales('redes_sociales', 'Redes sociales');
+
+  const CanalVenta(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static CanalVenta desde(String? valor) {
+    for (final c in CanalVenta.values) {
+      if (c.valor == valor) return c;
+    }
+    return CanalVenta.presencial;
+  }
+}
+
+enum TipoIncidencia {
+  faltante('faltante', 'Producto faltante'),
+  danado('danado', 'Producto dañado'),
+  incorrecto('incorrecto', 'Producto incorrecto'),
+  diferenciaStock('diferencia_stock', 'Diferencia de stock');
+
+  const TipoIncidencia(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static TipoIncidencia desde(String? valor) {
+    for (final t in TipoIncidencia.values) {
+      if (t.valor == valor) return t;
+    }
+    return TipoIncidencia.faltante;
+  }
+}
