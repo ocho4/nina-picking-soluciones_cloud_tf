@@ -1,6 +1,9 @@
+// Nina Picking v5. Los permisos se verifican en Firestore usando el perfil
+// del usuario autenticado. Las operaciones sin un permiso explícito se deniegan.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Autenticación y roles. El perfil se busca con el UID de Firebase Auth.
     function signedIn() {
       return request.auth != null;
     }
@@ -21,6 +24,7 @@ service cloud.firestore {
       return rol(['vendedor', 'almacenero', 'supervisor', 'gerente']);
     }
 
+    // Una ubicación requiere puesto, zona, estante y nivel.
     function datosUbicacion(d) {
       return d.puesto is string && d.puesto.size() > 0
         && d.zona is string && d.zona.size() > 0
@@ -28,6 +32,7 @@ service cloud.firestore {
         && d.nivel is string && d.nivel.size() > 0;
     }
 
+    // El precio es opcional. Si se asigna una ubicación, debe existir.
     function datosProducto(d) {
       return d.codigo is string && d.codigo.size() > 0
         && d.nombre is string && d.nombre.size() > 0
@@ -38,6 +43,9 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/ubicaciones/$(d.ubicacionId))));
     }
 
+    // getAfter consulta el estado del documento al terminar la transacción.
+    // El rechazo exige una incidencia nueva, abierta y vinculada al pedido,
+    // con el UID del supervisor autenticado y la fecha de la operación.
     function incidenciaDeRechazo(pedidoId) {
       let ruta = /databases/$(database)/documents/incidentes/$(pedidoId);
       let incidencia = getAfter(ruta).data;
@@ -51,6 +59,8 @@ service cloud.firestore {
         && incidencia.fecha == request.time;
     }
 
+    // 1. Usuarios. Cada cuenta puede leer su perfil. El gerente puede
+    // consultar, crear y actualizar perfiles, roles y estados de activación.
     match /usuarios/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || rol(['gerente']));
       allow create: if rol(['gerente'])
@@ -62,11 +72,16 @@ service cloud.firestore {
         && request.resource.data.activo is bool;
     }
 
+    // 2. Ubicaciones. El personal activo puede consultar. Solo el gerente
+    // puede crear y editar ubicaciones.
     match /ubicaciones/{ubicacionId} {
       allow read: if activo();
       allow create, update: if rol(['gerente']) && datosUbicacion(request.resource.data);
     }
 
+    // 3. Productos. El gerente puede crear y editar la ficha. Al editar,
+    // el stock se conserva y el código se puede completar si estaba vacío.
+    // El almacenero solo puede reducir el stock o conservar su valor.
     match /productos/{productoId} {
       allow read: if activo();
       allow create: if rol(['gerente']) && datosProducto(request.resource.data)
@@ -82,6 +97,10 @@ service cloud.firestore {
           && request.resource.data.stock >= 0 && request.resource.data.stock <= resource.data.stock);
     }
 
+    // 4. Pedidos. El vendedor registra pedidos pendientes a su nombre.
+    // El almacenero cambia el estado a En preparación y luego a Armado.
+    // El supervisor valida, despacha un pedido validado o rechaza un pedido
+    // armado con su incidencia. El estado Rechazado no admite despacho.
     match /pedidos/{pedidoId} {
       allow read: if personal();
       allow create: if rol(['vendedor']) && request.resource.data.estado == 'Pendiente'
@@ -102,6 +121,9 @@ service cloud.firestore {
               && request.resource.data.incidenciaRechazoId == pedidoId
               && incidenciaDeRechazo(pedidoId))));
 
+      // Ítems del pedido. El vendedor registra cantidades positivas.
+      // El almacenero registra la recolección hasta la cantidad solicitada.
+      // El supervisor puede actualizar el estado conservando las cantidades.
       match /items/{itemId} {
         allow read: if personal();
         allow create: if rol(['vendedor'])
@@ -119,6 +141,9 @@ service cloud.firestore {
       }
     }
 
+    // 5. Incidencias. La app usa la colección "incidentes". El almacenero
+    // y el supervisor pueden registrar incidencias a su nombre. El supervisor
+    // puede actualizarlas conservando el pedido vinculado.
     match /incidentes/{incidenciaId} {
       allow read: if rol(['almacenero', 'supervisor', 'gerente']);
       allow create: if rol(['almacenero', 'supervisor'])
@@ -127,6 +152,7 @@ service cloud.firestore {
         && request.resource.data.pedidoId == resource.data.pedidoId;
     }
 
+    // 6. Métricas diarias del Panel. Lectura para supervisor y gerente.
     match /metricas/{fecha} {
       allow read: if rol(['supervisor', 'gerente']);
     }
