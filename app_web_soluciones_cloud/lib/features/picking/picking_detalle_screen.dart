@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -32,6 +33,24 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
   final _codigo = TextEditingController();
   final _foco = FocusNode();
   bool _finalizando = false;
+  bool _escaneando = false;
+
+  Future<void> _escanear(List<ItemPedido> items, Map<String, Ubicacion> ubicaciones) async {
+    setState(() => _escaneando = true);
+    try {
+      final codigo = await const MethodChannel('nina_picking/escaner')
+          .invokeMethod<String>('escanear');
+      if (!mounted || codigo == null || codigo.trim().isEmpty) return;
+      _codigo.text = codigo;
+      _buscarCodigo(items, ubicaciones);
+    } on PlatformException {
+      if (mounted) mostrarMensaje(context, 'Cámara no disponible. Ingresa el código manualmente.', error: true);
+    } on MissingPluginException {
+      if (mounted) mostrarMensaje(context, 'Escáner no disponible. Ingresa el código manualmente.', error: true);
+    } finally {
+      if (mounted) setState(() => _escaneando = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -195,7 +214,13 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'Escanea o escribe el código del producto',
-                  prefixIcon: const Icon(Icons.qr_code_scanner),
+                  prefixIcon: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                      ? IconButton(
+                          tooltip: 'Escanear con la cámara',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: _escaneando ? null : () => _escanear(items, ub),
+                        )
+                      : null,
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.arrow_forward),
                     onPressed: () => _buscarCodigo(items, ub),

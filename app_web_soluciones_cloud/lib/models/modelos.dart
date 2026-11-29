@@ -87,10 +87,8 @@ class Ubicacion {
   final String estante;
   final String nivel;
 
-  String get nombreZona => zona.trim().replaceFirst(
-    RegExp(r'^zona\s+', caseSensitive: false),
-    '',
-  );
+  String get nombreZona =>
+      zona.trim().replaceFirst(RegExp(r'^zona\s+', caseSensitive: false), '');
 
   String get descripcion =>
       'Puesto $puesto · Zona $nombreZona · Estante $estante · Nivel $nivel';
@@ -140,6 +138,16 @@ class Producto {
 
   bool get stockBajo => stock <= stockMinimo;
 
+  Map<String, dynamic> toMap() => {
+    'nombre': nombre,
+    'codigo': codigo,
+    'categoria': categoria,
+    'precio': precio,
+    'stockMinimo': stockMinimo,
+    'ubicacionId': ubicacionId,
+    'unidad': unidad,
+  };
+
   factory Producto.fromMap(String id, Map<String, dynamic> m) => Producto(
     id: id,
     codigo: '${m['codigo'] ?? ''}',
@@ -163,6 +171,15 @@ class Producto {
     ubicacionId: ubicacionId,
     unidad: unidad,
   );
+}
+
+class MetricasDiarias {
+  const MetricasDiarias(this.fecha, this.armados, this.horas, this.conError);
+
+  final DateTime fecha;
+  final double? armados;
+  final double? horas;
+  final double? conError;
 }
 
 class Pedido {

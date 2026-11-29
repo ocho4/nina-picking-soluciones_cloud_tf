@@ -160,6 +160,61 @@ class FirebaseNinaRepository implements NinaRepository {
     return {for (final d in s.docs) d.id: Ubicacion.fromMap(d.id, d.data())};
   }
 
+  @override
+  Future<void> guardarProducto(Producto producto, Usuario usuario) async {
+    verificarGerente(usuario);
+    final valores = producto.toMap();
+    if (producto.id.isEmpty) {
+      await _productos
+          .add({...valores, 'stock': producto.stock})
+          .timeout(AppConfig.tiempoMaximoRed);
+    } else {
+      await _productos
+          .doc(producto.id)
+          .update(valores)
+          .timeout(AppConfig.tiempoMaximoRed);
+    }
+  }
+
+  @override
+  Future<void> guardarUbicacion(
+    Ubicacion ubicacion,
+    Usuario usuario, {
+    required bool nueva,
+  }) async {
+    verificarGerente(usuario);
+    final ref = _db.collection(Colecciones.ubicaciones).doc(ubicacion.id);
+    await _db
+        .runTransaction((tx) async {
+          final existe = (await tx.get(ref)).exists;
+          if (existe == nueva) {
+            throw const NinaException(
+              'El código de ubicación ya existe o dejó de estar disponible.',
+            );
+          }
+          tx.set(ref, ubicacion.toMap(), SetOptions(merge: true));
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+  }
+
+  @override
+  Stream<List<MetricasDiarias>> metricas() => _db
+      .collection(Colecciones.metricas)
+      .snapshots()
+      .map(
+        (snap) => [
+          for (final doc in snap.docs)
+            if (leerFecha(doc.data()['fecha']) ?? DateTime.tryParse(doc.id)
+                case final DateTime fecha)
+              MetricasDiarias(
+                fecha,
+                (doc.data()['pedidosArmados'] as num?)?.toDouble(),
+                (doc.data()['horasDespacho'] as num?)?.toDouble(),
+                (doc.data()['pedidosConError'] as num?)?.toDouble(),
+              ),
+        ],
+      );
+
   // ---------------- Ventas ----------------
 
   @override
@@ -458,5 +513,35 @@ class FirebaseNinaRepository implements NinaRepository {
             FieldValue.serverTimestamp(),
       });
     });
+  }
+
+  @override
+  Future<void> rechazarPedido(Incidencia incidencia, Usuario usuario) async {
+    verificarRechazo(incidencia, usuario);
+    final pedido = _pedidos.doc(incidencia.pedidoId);
+    final reporte = _db.collection(Colecciones.incidencias).doc(pedido.id);
+    await _db
+        .runTransaction((tx) async {
+          final datos = (await tx.get(pedido)).data();
+          final registrada = await tx.get(reporte);
+          if (datos == null ||
+              Pedido.fromMap(pedido.id, datos).estado !=
+                  EstadoPedido.preparado ||
+              registrada.exists) {
+            throw const NinaException('El pedido ya no admite el rechazo.');
+          }
+          tx.set(reporte, {
+            ...incidencia.toMap(),
+            'reportadoPor': usuario.uid,
+            'fecha': FieldValue.serverTimestamp(),
+          });
+          tx.update(pedido, {
+            'estado': _estado(EstadoPedido.rechazado),
+            'supervisorUid': usuario.uid,
+            'fechaRechazo': FieldValue.serverTimestamp(),
+            'incidenciaRechazoId': reporte.id,
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
   }
 }

@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function perfil() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function activo() {
+      return signedIn() && perfil().activo == true;
+    }
+
+    function rol(roles) {
+      return activo() && perfil().rol in roles;
+    }
+
+    function personal() {
+      return rol(['vendedor', 'almacenero', 'supervisor', 'gerente']);
+    }
+
+    function datosUbicacion(d) {
+      return d.puesto is string && d.puesto.size() > 0
+        && d.zona is string && d.zona.size() > 0
+        && d.estante is string && d.estante.size() > 0
+        && d.nivel is string && d.nivel.size() > 0;
+    }
+
+    function datosProducto(d) {
+      return d.codigo is string && d.codigo.size() > 0
+        && d.nombre is string && d.nombre.size() > 0
+        && d.stockMinimo is number && d.stockMinimo >= 0
+        && (d.get('precio', null) == null || (d.precio is number && d.precio >= 0))
+        && (d.get('ubicacionId', '') == '' ||
+          (d.ubicacionId is string &&
+            exists(/databases/$(database)/documents/ubicaciones/$(d.ubicacionId))));
+    }
+
+    function incidenciaDeRechazo(pedidoId) {
+      let ruta = /databases/$(database)/documents/incidentes/$(pedidoId);
+      let incidencia = getAfter(ruta).data;
+      return !exists(ruta)
+        && incidencia.pedidoId == pedidoId
+        && incidencia.reportadoPor == request.auth.uid
+        && incidencia.estado == 'abierta'
+        && incidencia.tipo in ['faltante', 'danado', 'incorrecto', 'diferencia_stock']
+        && incidencia.descripcion is string && incidencia.descripcion.size() > 0
+        && incidencia.descripcion.size() <= 500
+        && incidencia.fecha == request.time;
+    }
+
+    match /usuarios/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || rol(['gerente']));
+      allow create: if rol(['gerente'])
+        && request.resource.data.keys().hasAll(['nombre', 'rol', 'activo'])
+        && request.resource.data.rol in ['vendedor', 'almacenero', 'supervisor', 'gerente']
+        && request.resource.data.activo is bool;
+      allow update: if rol(['gerente'])
+        && request.resource.data.rol in ['vendedor', 'almacenero', 'supervisor', 'gerente']
+        && request.resource.data.activo is bool;
+    }
+
+    match /ubicaciones/{ubicacionId} {
+      allow read: if activo();
+      allow create, update: if rol(['gerente']) && datosUbicacion(request.resource.data);
+    }
+
+    match /productos/{productoId} {
+      allow read: if activo();
+      allow create: if rol(['gerente']) && datosProducto(request.resource.data)
+        && request.resource.data.stock is number && request.resource.data.stock >= 0;
+      allow update: if
+        (rol(['gerente']) && datosProducto(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['codigo', 'nombre', 'categoria', 'precio', 'stockMinimo', 'ubicacionId', 'unidad'])
+          && (resource.data.get('codigo', '') == '' || request.resource.data.codigo == resource.data.codigo))
+        || (rol(['almacenero'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
+          && request.resource.data.stock is number && resource.data.stock is number
+          && request.resource.data.stock >= 0 && request.resource.data.stock <= resource.data.stock);
+    }
+
+    match /pedidos/{pedidoId} {
+      allow read: if personal();
+      allow create: if rol(['vendedor']) && request.resource.data.estado == 'Pendiente'
+        && request.resource.data.vendedorUid == request.auth.uid;
+      allow update: if
+        (rol(['almacenero'])
+          && request.resource.data.vendedorUid == resource.data.vendedorUid
+          && ((resource.data.estado == 'Pendiente' && request.resource.data.estado == 'En preparación')
+            || (resource.data.estado == 'En preparación' && request.resource.data.estado == 'Armado')))
+        || (rol(['supervisor'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['estado', 'supervisorUid', 'fechaValidacion', 'fechaDespacho', 'fechaRechazo', 'incidenciaRechazoId'])
+          && ((resource.data.estado in ['Armado', 'Preparado', 'preparado'] && request.resource.data.estado == 'Validado')
+            || (resource.data.estado in ['Validado', 'validado'] && request.resource.data.estado == 'Despachado')
+            || (resource.data.estado in ['Armado', 'Preparado', 'preparado'] && request.resource.data.estado == 'Rechazado'
+              && request.resource.data.supervisorUid == request.auth.uid
+              && request.resource.data.fechaRechazo == request.time
+              && request.resource.data.incidenciaRechazoId == pedidoId
+              && incidenciaDeRechazo(pedidoId))));
+
+      match /items/{itemId} {
+        allow read: if personal();
+        allow create: if rol(['vendedor'])
+          && request.resource.data.cantidad is number && request.resource.data.cantidad > 0
+          && request.resource.data.cantidadRecolectada == 0 && request.resource.data.estado == 'Pendiente';
+        allow update: if
+          (rol(['almacenero']) && request.resource.data.cantidad == resource.data.cantidad
+            && request.resource.data.cantidadRecolectada is number
+            && request.resource.data.cantidadRecolectada >= 0
+            && request.resource.data.cantidadRecolectada <= resource.data.cantidad
+            && request.resource.data.estado in ['Pendiente', 'Recolectado'])
+          || (rol(['supervisor']) && request.resource.data.cantidad == resource.data.cantidad
+            && request.resource.data.cantidadRecolectada == resource.data.cantidadRecolectada
+            && request.resource.data.estado in ['Recolectado', 'Validado']);
+      }
+    }
+
+    match /incidentes/{incidenciaId} {
+      allow read: if rol(['almacenero', 'supervisor', 'gerente']);
+      allow create: if rol(['almacenero', 'supervisor'])
+        && request.resource.data.reportadoPor == request.auth.uid;
+      allow update: if rol(['supervisor'])
+        && request.resource.data.pedidoId == resource.data.pedidoId;
+    }
+
+    match /metricas/{fecha} {
+      allow read: if rol(['supervisor', 'gerente']);
+    }
+  }
+}

@@ -1,5 +1,14 @@
 # Contrato app ↔ backend (Nina Picking)
 
+## Operaciones de supervisión e inventario
+
+- El supervisor rechaza un pedido preparado y crea su incidencia en una sola transacción. Firestore guarda el evento en `incidentes/{pedidoId}` y el vínculo en el pedido. El rechazo bloquea el despacho y conserva el movimiento de inventario que ya se realizó durante la recolección.
+- El gerente puede crear productos y ubicaciones, editar la ficha de un producto, asignar su ubicación y ajustar el umbral de stock bajo. La edición de la ficha conserva el stock actual.
+- El Panel lee `metricas/{AAAA-MM-DD}`. Cada documento contiene `pedidosArmados`, `horasDespacho` y `pedidosConError`. El Panel pondera los totales para el período elegido. Si faltan datos, muestra la meta correspondiente y la medición pendiente.
+- El escáner Android devuelve el texto del código de barras o QR. La etiqueta debe codificar el `codigo` del catálogo que se registra en el ítem. El ingreso manual sigue disponible en la misma pantalla.
+
+Antes de publicar `firestore.rules` en `grupo2ninaventas`, comparar el archivo con las reglas activas y conservar los cambios que haya hecho el equipo. Para publicar solo estas reglas, ejecutar `firebase deploy --only firestore:rules --project grupo2ninaventas` en este directorio.
+
 Documento para Favio (backend). Resume **qué datos lee la app** y **qué Cloud Functions llama**.
 Los nombres están centralizados en `lib/config/app_config.dart` (`Colecciones` y `Funciones`):
 si el backend usa otros nombres, se cambian solo ahí.

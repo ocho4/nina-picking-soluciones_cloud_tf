@@ -5,6 +5,7 @@ import '../../core/widgets.dart';
 import '../../data/repositorios.dart';
 import '../../models/modelos.dart';
 import '../auth/sesion_controller.dart';
+import '../incidencias/registrar_incidencia_screen.dart';
 import '../ventas/pedido_detalle_screen.dart';
 
 Future<void> ejecutar(
@@ -46,6 +47,7 @@ class _ValidacionState extends State<Validacion> {
     EstadoPedido.preparado,
     EstadoPedido.validado,
     EstadoPedido.despachado,
+    EstadoPedido.rechazado,
   ];
   EstadoPedido seleccionado = EstadoPedido.preparado;
   late final repo = context.read<NinaRepository>();
@@ -83,7 +85,8 @@ class _ValidacionState extends State<Validacion> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => abrirPedido(c, p.id),
                   ),
-                  if (p.estado != EstadoPedido.despachado)
+                  if (p.estado == EstadoPedido.preparado ||
+                      p.estado == EstadoPedido.validado)
                     ButtonBarPedido(pedido: p, repo: repo),
                 ],
               ),
@@ -104,17 +107,39 @@ class ButtonBarPedido extends StatelessWidget {
         ? 'Validar pedido'
         : 'Registrar despacho';
     final u = c.read<SesionController>().usuario!;
-    return Align(
-      alignment: Alignment.centerRight,
-      child: TextButton(
-        onPressed: () => ejecutar(
-          c,
-          accion,
-          'Confirmar para ${pedido.codigo} · ${pedido.cliente}.',
-          () => repo.avanzarPedido(pedido.id, pedido.estado, u),
+    return OverflowBar(
+      alignment: MainAxisAlignment.end,
+      children: [
+        if (pedido.estado == EstadoPedido.preparado)
+          TextButton(
+            onPressed: () async {
+              List<ItemPedido>? items;
+              final ok = await ejecutarConMensajes(c, () async {
+                items = await repo.itemsDePedido(pedido.id).first;
+              });
+              if (!ok || !c.mounted) return;
+              await Navigator.of(c).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => RegistrarIncidenciaScreen(
+                    pedido: pedido,
+                    items: items!,
+                    rechazar: true,
+                  ),
+                ),
+              );
+            },
+            child: const Text('Rechazar pedido'),
+          ),
+        TextButton(
+          onPressed: () => ejecutar(
+            c,
+            accion,
+            'Confirmar para ${pedido.codigo} · ${pedido.cliente}.',
+            () => repo.avanzarPedido(pedido.id, pedido.estado, u),
+          ),
+          child: Text(accion),
         ),
-        child: Text(accion),
-      ),
+      ],
     );
   }
 }

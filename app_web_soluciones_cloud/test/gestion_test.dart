@@ -78,4 +78,59 @@ void main() {
     await repo.avanzarIncidencia(revision, supervisor);
     expect((await repo.observarIncidencias().first).single.estado, 'resuelta');
   });
+
+  test(
+    'Rechazar genera una incidencia y bloquea validación y despacho',
+    () async {
+      final repo = DemoNinaRepository();
+      final p = (await repo.pedidosPorEstado([
+        EstadoPedido.preparado,
+      ]).first).single;
+      final supervisor = usuariosDemo.singleWhere(
+        (u) => u.rol == Rol.supervisor,
+      );
+      final incidencia = Incidencia(
+        id: '',
+        pedidoId: p.id,
+        tipo: TipoIncidencia.incorrecto,
+        descripcion: 'Producto distinto del solicitado.',
+        reportadoPorId: supervisor.uid,
+        reportadoPorNombre: supervisor.nombre,
+        fecha: DateTime.now(),
+      );
+      await expectLater(
+        repo.rechazarPedido(incidencia, usuariosDemo.first),
+        throwsStateError,
+      );
+      await repo.rechazarPedido(incidencia, supervisor);
+      expect((await repo.pedido(p.id).first)?.estado, EstadoPedido.rechazado);
+      final vinculadas = (await repo.observarIncidencias().first).where(
+        (i) => i.id == p.id,
+      );
+      expect(vinculadas.single.descripcion, incidencia.descripcion);
+      await expectLater(
+        repo.avanzarPedido(p.id, EstadoPedido.preparado, supervisor),
+        throwsStateError,
+      );
+      await expectLater(
+        repo.avanzarPedido(p.id, EstadoPedido.validado, supervisor),
+        throwsStateError,
+      );
+    },
+  );
+
+  test(
+    'Pondera métricas por volumen y deja pendiente una medición incompleta',
+    () {
+      final fecha = DateTime(2026, 11, 29);
+      final (productividad, error) = indicadores([
+        MetricasDiarias(fecha, 10, 1, 0),
+        MetricasDiarias(fecha, 90, 3, 15),
+      ]);
+      expect(productividad, 25);
+      expect(error, 15);
+      expect(indicadores([MetricasDiarias(fecha, 10, null, 0)]), (null, 0.0));
+      expect(indicadores([]), (null, null));
+    },
+  );
 }

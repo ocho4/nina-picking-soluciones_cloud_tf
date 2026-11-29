@@ -33,6 +33,7 @@ class _PanelState extends State<Panel> {
   late final _repo = context.read<NinaRepository>();
   late final _pedidos = _repo.pedidos();
   late final _incidencias = _repo.observarIncidencias();
+  late final _metricas = _repo.metricas();
   late Future<List<Producto>> _productos = _repo.productos();
   int _dias = 0;
 
@@ -62,6 +63,16 @@ class _PanelState extends State<Panel> {
 
       final hoy = DateTime.now();
       final desde = DateTime(hoy.year, hoy.month, hoy.day - _dias + 1);
+      final inicioHoy = DateTime(hoy.year, hoy.month, hoy.day);
+      final finHoy = DateTime(hoy.year, hoy.month, hoy.day + 1);
+      final ventasHoy = snap.requireData.where(
+        (p) =>
+            !p.fechaCreacion.isBefore(inicioHoy) &&
+            p.fechaCreacion.isBefore(finHoy) &&
+            p.estado != EstadoPedido.rechazado,
+      );
+      final ventasConImporte = ventasHoy.where((p) => (p.total ?? 0) > 0);
+      final montoHoy = ventasConImporte.fold<double>(0, (s, p) => s + p.total!);
       final pedidos =
           snap.requireData
               .where((p) => _dias == 0 || !p.fechaCreacion.isBefore(desde))
@@ -132,6 +143,17 @@ class _PanelState extends State<Panel> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      _Metrica(
+                        icono: Icons.payments_outlined,
+                        color: NinaColores.exito,
+                        titulo: 'Ventas del día',
+                        valor: ventasHoy.isNotEmpty && ventasConImporte.isEmpty
+                            ? '—'
+                            : Formato.soles(montoHoy),
+                        detalle: ventasHoy.length == ventasConImporte.length
+                            ? '${ventasHoy.length} pedidos registrados hoy'
+                            : '${ventasConImporte.length} de ${ventasHoy.length} con importe registrado',
+                      ),
                       _ParDeMetricas(
                         primera: _Metrica(
                           icono: Icons.receipt_long_outlined,
@@ -192,6 +214,44 @@ class _PanelState extends State<Panel> {
                         child: Text('Pedidos por estado', style: titulo),
                       ),
                       _Estados(cantidades: cantidades, total: pedidos.length),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16, bottom: 8),
+                        child: Text('Productividad y calidad', style: titulo),
+                      ),
+                      StreamBuilder(
+                        stream: _metricas,
+                        builder: (context, snapshot) {
+                          final registros =
+                              (snapshot.data ?? <MetricasDiarias>[]).where(
+                                (m) => _dias == 0 || !m.fecha.isBefore(desde),
+                              );
+                          final (productividad, tasaError) = indicadores(
+                            registros,
+                          );
+                          return _ParDeMetricas(
+                            primera: _Metrica(
+                              icono: Icons.speed_outlined,
+                              color: NinaColores.info,
+                              valor: productividad?.toStringAsFixed(1) ?? '—',
+                              unidad: productividad == null ? null : 'ped./h',
+                              titulo: 'Productividad',
+                              detalle: productividad == null
+                                  ? 'Medición pendiente · Meta: 15 ped./h'
+                                  : 'Meta: 15 ped./h',
+                            ),
+                            segunda: _Metrica(
+                              icono: Icons.fact_check_outlined,
+                              color: NinaColores.error,
+                              valor: tasaError?.toStringAsFixed(1) ?? '—',
+                              unidad: tasaError == null ? null : '%',
+                              titulo: 'Tasa de errores',
+                              detalle: tasaError == null
+                                  ? 'Medición pendiente · Meta: 9 %'
+                                  : 'Meta: 9 %',
+                            ),
+                          );
+                        },
+                      ),
                       if (pedidos.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 16, bottom: 8),
@@ -229,6 +289,38 @@ class _PanelState extends State<Panel> {
       );
     },
   );
+}
+
+/// Pondera los días por sus horas trabajadas o por sus pedidos armados.
+(double?, double?) indicadores(Iterable<MetricasDiarias> registros) {
+  double? calcular(
+    bool Function(MetricasDiarias) valido,
+    double Function(MetricasDiarias) numerador,
+    double Function(MetricasDiarias) denominador,
+  ) {
+    if (registros.isEmpty || !registros.every(valido)) return null;
+    final total = registros.fold<double>(0, (a, m) => a + denominador(m));
+    if (total == 0) return null;
+    return registros.fold<double>(0, (a, m) => a + numerador(m)) / total;
+  }
+
+  final productividad = calcular(
+    (m) =>
+        (m.armados ?? -1) >= 0 &&
+        (m.horas ?? -1) >= 0 &&
+        (m.horas != 0 || m.armados == 0),
+    (m) => m.armados!,
+    (m) => m.horas!,
+  );
+  final tasa = calcular(
+    (m) =>
+        (m.armados ?? -1) >= 0 &&
+        (m.conError ?? -1) >= 0 &&
+        m.conError! <= m.armados!,
+    (m) => m.conError! * 100,
+    (m) => m.armados!,
+  );
+  return (productividad, tasa);
 }
 
 class _ParDeMetricas extends StatelessWidget {

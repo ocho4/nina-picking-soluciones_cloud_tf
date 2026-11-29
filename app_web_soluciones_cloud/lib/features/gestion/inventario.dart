@@ -5,6 +5,8 @@ import '../../core/formato.dart';
 import '../../core/widgets.dart';
 import '../../data/repositorios.dart';
 import '../../models/modelos.dart';
+import '../auth/sesion_controller.dart';
+import 'edicion_inventario.dart';
 
 class Inventario extends StatefulWidget {
   const Inventario({super.key});
@@ -24,6 +26,24 @@ class _InventarioState extends State<Inventario> {
     return (repo.productos(), repo.ubicaciones()).wait;
   }
 
+  Future<void> editar({
+    Producto? producto,
+    Ubicacion? ubicacion,
+    required Map<String, Ubicacion> ubicaciones,
+  }) async {
+    final guardado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => EdicionInventario(
+          producto: producto,
+          ubicacion: ubicacion,
+          ubicaciones: ubicaciones,
+          editarUbicacion: porUbicacion && producto == null,
+        ),
+      ),
+    );
+    if (guardado == true && mounted) setState(() => datos = cargar());
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: datos,
@@ -36,6 +56,8 @@ class _InventarioState extends State<Inventario> {
       }
       if (!snap.hasData) return const Cargando();
       final (productos, ubicaciones) = snap.requireData;
+      final esGerente =
+          context.watch<SesionController>().usuario?.rol == Rol.gerente;
       final categorias =
           productos
               .map((p) => p.categoria.trim())
@@ -57,6 +79,9 @@ class _InventarioState extends State<Inventario> {
           )
           .toList();
       Widget fila(Producto p) => ListTile(
+        onTap: esGerente
+            ? () => editar(producto: p, ubicaciones: ubicaciones)
+            : null,
         leading: Icon(
           p.stockBajo ? Icons.warning_amber : Icons.inventory_2_outlined,
         ),
@@ -110,6 +135,17 @@ class _InventarioState extends State<Inventario> {
                 ),
               ],
             ),
+            if (esGerente)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => editar(ubicaciones: ubicaciones),
+                  icon: const Icon(Icons.add),
+                  label: Text(
+                    porUbicacion ? 'Nueva ubicación' : 'Nuevo producto',
+                  ),
+                ),
+              ),
             TextField(
               decoration: const InputDecoration(
                 labelText: 'Buscar producto o código',
@@ -145,6 +181,15 @@ class _InventarioState extends State<Inventario> {
                         ubicaciones[id]?.descripcion ?? 'Sin descripción',
                       ),
                       children: [
+                        if (esGerente && ubicaciones[id] != null)
+                          TextButton.icon(
+                            onPressed: () => editar(
+                              ubicacion: ubicaciones[id],
+                              ubicaciones: ubicaciones,
+                            ),
+                            icon: const Icon(Icons.edit_outlined),
+                            label: const Text('Editar ubicación'),
+                          ),
                         for (final p in visibles.where(
                           (p) => p.ubicacionId == id,
                         ))
