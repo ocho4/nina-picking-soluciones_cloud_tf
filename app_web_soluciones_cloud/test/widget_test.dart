@@ -98,6 +98,29 @@ void main() {
     expect(find.text('Bodega Don Lucho'), findsOneWidget);
   });
 
+  testWidgets('Inventario muestra la edición al volver a la lista', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(NinaApp(auth: DemoAuthRepository(), repo: DemoNinaRepository()));
+    await tester.pumpAndSettle();
+    await _login(tester, 'gerente@nina.pe');
+    await tester.tap(find.text('Inventario'));
+    await tester.pumpAndSettle();
+    final producto = find.text('Arroz extra 5 kg');
+    await tester.ensureVisible(producto);
+    await tester.tap(producto);
+    await tester.pumpAndSettle();
+    final nombre = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == 'Nombre',
+    );
+    await tester.enterText(nombre, 'Arroz extra actualizado');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arroz extra actualizado'), findsOneWidget);
+    expect(producto, findsNothing);
+  });
+
   testWidgets('El código de cámara llega a la confirmación de picking', (tester) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;

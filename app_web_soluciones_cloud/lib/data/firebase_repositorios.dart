@@ -161,6 +161,23 @@ class FirebaseNinaRepository implements NinaRepository {
   }
 
   @override
+  Stream<List<Producto>> observarProductos() => _productos.snapshots().map(
+    (s) =>
+        s.docs.map((d) => Producto.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => a.nombre.compareTo(b.nombre)),
+  );
+
+  @override
+  Stream<Map<String, Ubicacion>> observarUbicaciones() => _db
+      .collection(Colecciones.ubicaciones)
+      .snapshots()
+      .map(
+        (s) => {
+          for (final d in s.docs) d.id: Ubicacion.fromMap(d.id, d.data()),
+        },
+      );
+
+  @override
   Future<void> guardarProducto(Producto producto, Usuario usuario) async {
     verificarGerente(usuario);
     final valores = producto.toMap();

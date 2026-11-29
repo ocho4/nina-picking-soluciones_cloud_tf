@@ -22,6 +22,8 @@ abstract class NinaRepository {
   Stream<List<ItemPedido>> itemsDePedido(String pedidoId);
   Future<List<Producto>> productos();
   Future<Map<String, Ubicacion>> ubicaciones();
+  Stream<List<Producto>> observarProductos();
+  Stream<Map<String, Ubicacion>> observarUbicaciones();
   Future<void> guardarProducto(Producto producto, Usuario usuario);
   Future<void> guardarUbicacion(
     Ubicacion ubicacion,

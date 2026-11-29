@@ -126,6 +126,18 @@ class DemoNinaRepository implements NinaRepository {
   Future<Map<String, Ubicacion>> ubicaciones() async => Map.of(_ubicaciones);
 
   @override
+  Stream<List<Producto>> observarProductos() => _observar(
+    _cambios.stream,
+    () =>
+        _productos.values.toList()
+          ..sort((a, b) => a.nombre.compareTo(b.nombre)),
+  );
+
+  @override
+  Stream<Map<String, Ubicacion>> observarUbicaciones() =>
+      _observar(_cambios.stream, () => Map.of(_ubicaciones));
+
+  @override
   Future<void> guardarProducto(Producto producto, Usuario usuario) async {
     verificarGerente(usuario);
     final id = producto.id.isEmpty ? 'producto-${++_secuencia}' : producto.id;
