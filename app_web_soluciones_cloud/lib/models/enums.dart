@@ -37,8 +37,9 @@ enum EstadoPedido {
     for (final e in EstadoPedido.values) {
       if (e.valor == valor ||
           e.etiqueta.toLowerCase() == valor?.toLowerCase() ||
-          (e == EstadoPedido.preparado && valor?.toLowerCase() == 'armado'))
+          (e == EstadoPedido.preparado && valor?.toLowerCase() == 'armado')) {
         return e;
+      }
     }
     return EstadoPedido.pendiente;
   }

@@ -26,11 +26,12 @@ class _InventarioState extends State<Inventario> {
   Widget build(BuildContext context) => FutureBuilder(
     future: datos,
     builder: (context, snap) {
-      if (snap.hasError)
+      if (snap.hasError) {
         return VistaMensaje.error(
           snap.error!,
           onReintentar: () => setState(() => datos = cargar()),
         );
+      }
       if (!snap.hasData) return const Cargando();
       final (productos, ubicaciones) = snap.requireData;
       final visibles = productos

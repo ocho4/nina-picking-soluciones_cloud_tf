@@ -241,7 +241,14 @@ class DemoNinaRepository implements NinaRepository {
   @override
   Future<void> registrarIncidencia(Incidencia incidencia) async {
     await _latencia();
-    incidencias.add(incidencia);
+    incidencias.add(
+      Incidencia.fromMap(
+        incidencia.id.isEmpty
+            ? nuevoIdOperacion(incidencia.reportadoPorId)
+            : incidencia.id,
+        {...incidencia.toMap(), 'fecha': incidencia.fecha},
+      ),
+    );
     _notificar();
   }
 
@@ -253,10 +260,11 @@ class DemoNinaRepository implements NinaRepository {
     final nuevo = siguientePedido(origen, u);
     final p = _pedidos[id];
     if (p == null || p.estado != origen) throw StateError('El pedido cambió.');
-    if (origen == EstadoPedido.preparado)
+    if (origen == EstadoPedido.preparado) {
       verificarCantidades(
         _items.values.where((i) => i.pedidoId == id).toList(),
       );
+    }
     _pedidos[id] = p.copyWith(estado: nuevo);
     _notificar();
   }
@@ -542,7 +550,7 @@ class DemoNinaRepository implements NinaRepository {
       estado: EstadoPedido.preparado,
       almacenero: alm,
       recolectado: true,
-      creado: ahora,
+      creado: ahora.subtract(const Duration(hours: 2)),
     );
     incidencias.add(
       Incidencia(

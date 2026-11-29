@@ -99,8 +99,9 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final usuario = context.watch<SesionController>().usuario;
-    if (usuario == null)
+    if (usuario == null) {
       return const Scaffold(body: Cargando()); // cerrando sesión
+    }
     final visibles = modulos.where((m) => m.visiblePara(usuario.rol)).toList();
     final indice = _indice.clamp(0, visibles.length - 1);
     final actual = visibles[indice];

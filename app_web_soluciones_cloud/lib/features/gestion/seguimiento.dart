@@ -14,17 +14,20 @@ Future<void> ejecutar(
   Future<void> Function() operacion,
 ) async {
   if (!await confirmar(c, titulo: accion, mensaje: detalle, aceptar: accion) ||
-      !c.mounted)
+      !c.mounted) {
     return;
+  }
   try {
     await operacion();
-    if (c.mounted)
+    if (c.mounted) {
       ScaffoldMessenger.of(c)
           .showSnackBar(const SnackBar(content: Text('Cambio registrado.')));
+    }
   } catch (e) {
-    if (c.mounted)
+    if (c.mounted) {
       ScaffoldMessenger.of(c)
           .showSnackBar(SnackBar(content: Text('No se pudo guardar. $e')));
+    }
   }
 }
 

@@ -55,8 +55,9 @@ String nuevoIdOperacion(String uid) =>
     '$uid-${DateTime.now().microsecondsSinceEpoch}';
 
 EstadoPedido siguientePedido(EstadoPedido origen, Usuario u) {
-  if (u.rol != Rol.supervisor || !u.activo)
+  if (u.rol != Rol.supervisor || !u.activo) {
     throw StateError('Se requiere un supervisor activo.');
+  }
   return switch (origen) {
     EstadoPedido.preparado => EstadoPedido.validado,
     EstadoPedido.validado => EstadoPedido.despachado,
@@ -65,8 +66,9 @@ EstadoPedido siguientePedido(EstadoPedido origen, Usuario u) {
 }
 
 String siguienteIncidencia(String origen, Usuario u) {
-  if (u.rol != Rol.supervisor || !u.activo)
+  if (u.rol != Rol.supervisor || !u.activo) {
     throw StateError('Se requiere un supervisor activo.');
+  }
   return switch (origen) {
     'abierta' => 'en_revision',
     'en_revision' => 'resuelta',

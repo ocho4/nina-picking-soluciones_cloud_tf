@@ -381,8 +381,9 @@ class FirebaseNinaRepository implements NinaRepository {
     await _db.runTransaction((tx) async {
       final datos = (await tx.get(ref)).data();
       if (datos == null ||
-          Incidencia.fromMap(ref.id, datos).estado != incidencia.estado)
+          Incidencia.fromMap(ref.id, datos).estado != incidencia.estado) {
         throw StateError('La incidencia cambió.');
+      }
       tx.update(ref, {
         'estado': nuevo,
         'atendidoPor': u.uid,
@@ -400,14 +401,16 @@ class FirebaseNinaRepository implements NinaRepository {
         : null;
     await _db.runTransaction((tx) async {
       final datos = (await tx.get(ref)).data();
-      if (datos == null || Pedido.fromMap(id, datos).estado != origen)
+      if (datos == null || Pedido.fromMap(id, datos).estado != origen) {
         throw StateError('El pedido cambió.');
+      }
       if (lineas != null) {
         final items = <ItemPedido>[];
         for (final d in lineas.docs) {
           final actual = (await tx.get(d.reference)).data();
-          if (actual == null)
+          if (actual == null) {
             throw StateError('Las líneas del pedido cambiaron.');
+          }
           items.add(ItemPedido.fromMap(d.id, actual));
         }
         verificarCantidades(items);

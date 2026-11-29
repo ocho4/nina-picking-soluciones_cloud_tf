@@ -136,10 +136,11 @@ class _PanelState extends State<Panel> {
                       await Clipboard.setData(
                         ClipboardData(text: csvPedidos(lista)),
                       );
-                      if (c.mounted)
+                      if (c.mounted) {
                         ScaffoldMessenger.of(c).showSnackBar(
                           const SnackBar(content: Text('Reporte copiado.')),
                         );
+                      }
                     },
             ),
             for (final p in lista)
