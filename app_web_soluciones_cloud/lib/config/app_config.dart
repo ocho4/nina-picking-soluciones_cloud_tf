@@ -25,7 +25,7 @@ class AppConfig {
   ///           directamente (solo para desarrollo, si las funciones aún no
   ///           están desplegadas y las reglas lo permiten).
   static const bool usarCloudFunctions =
-      bool.fromEnvironment('USAR_FUNCIONES', defaultValue: true);
+      bool.fromEnvironment('USAR_FUNCIONES', defaultValue: false);
 
   /// Región donde se desplegaron las Cloud Functions.
   static const String regionFunciones = 'us-central1';
@@ -44,7 +44,7 @@ class Colecciones {
   static const String ubicaciones = 'ubicaciones';
   static const String pedidos = 'pedidos';
   static const String itemsPedido = 'items_pedido';
-  static const String incidencias = 'incidencias';
+  static const String incidencias = 'incidentes';
   static const String metricas = 'metricas';
 }
 

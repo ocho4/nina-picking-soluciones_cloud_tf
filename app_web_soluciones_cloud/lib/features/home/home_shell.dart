@@ -5,6 +5,9 @@ import '../../config/app_config.dart';
 import '../../core/permisos.dart';
 import '../../core/widgets.dart';
 import '../../models/modelos.dart';
+import '../gestion/inventario.dart';
+import '../gestion/seguimiento.dart';
+import '../gestion/panel.dart';
 import '../auth/sesion_controller.dart';
 import '../picking/picking_lista_screen.dart';
 import '../ventas/ventas_lista_screen.dart';
@@ -48,28 +51,28 @@ final List<ModuloApp> modulos = [
     titulo: 'Inventario',
     icono: Icons.inventory_2_outlined,
     visiblePara: Permisos.verInventario,
-    constructor: (_) => const _ModuloPendiente('Inventario y ubicaciones'),
+    constructor: (_) => const Inventario(),
   ),
   ModuloApp(
     id: 'validacion',
     titulo: 'Validación',
     icono: Icons.fact_check_outlined,
     visiblePara: Permisos.verValidacion,
-    constructor: (_) => const _ModuloPendiente('Validación y despacho'),
+    constructor: (_) => const Validacion(),
   ),
   ModuloApp(
     id: 'incidencias',
     titulo: 'Incidencias',
     icono: Icons.report_problem_outlined,
     visiblePara: Permisos.verIncidencias,
-    constructor: (_) => const _ModuloPendiente('Incidencias'),
+    constructor: (_) => const Incidencias(),
   ),
   ModuloApp(
     id: 'panel',
     titulo: 'Panel',
     icono: Icons.insights_outlined,
     visiblePara: Permisos.verPanel,
-    constructor: (_) => const _ModuloPendiente('Panel gerencial y reportes'),
+    constructor: (_) => const Panel(),
   ),
 ];
 
@@ -84,21 +87,29 @@ class _HomeShellState extends State<HomeShell> {
   int _indice = 0;
 
   Future<void> _salir() async {
-    final ok = await confirmar(context,
-        titulo: 'Cerrar sesión', mensaje: '¿Deseas salir de ${AppConfig.nombreApp}?', aceptar: 'Salir');
+    final ok = await confirmar(
+      context,
+      titulo: 'Cerrar sesión',
+      mensaje: '¿Deseas salir de ${AppConfig.nombreApp}?',
+      aceptar: 'Salir',
+    );
     if (ok && mounted) await context.read<SesionController>().cerrarSesion();
   }
 
   @override
   Widget build(BuildContext context) {
     final usuario = context.watch<SesionController>().usuario;
-    if (usuario == null) return const Scaffold(body: Cargando()); // cerrando sesión
+    if (usuario == null)
+      return const Scaffold(body: Cargando()); // cerrando sesión
     final visibles = modulos.where((m) => m.visiblePara(usuario.rol)).toList();
     final indice = _indice.clamp(0, visibles.length - 1);
     final actual = visibles[indice];
     final ancho = MediaQuery.sizeOf(context).width >= 800;
 
-    final cuerpo = KeyedSubtree(key: ValueKey(actual.id), child: actual.constructor(context));
+    final cuerpo = KeyedSubtree(
+      key: ValueKey(actual.id),
+      child: actual.constructor(context),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -110,8 +121,11 @@ class _HomeShellState extends State<HomeShell> {
               child: Tooltip(
                 message: '${usuario.nombre} · ${usuario.correo}',
                 child: Text(
-                    ancho ? '${usuario.nombre} · ${usuario.rol.etiqueta}' : usuario.rol.etiqueta,
-                    style: const TextStyle(fontSize: 13)),
+                  ancho
+                      ? '${usuario.nombre} · ${usuario.rol.etiqueta}'
+                      : usuario.rol.etiqueta,
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
             ),
           ),
@@ -124,42 +138,42 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       body: ancho
-          ? Row(children: [
-              NavigationRail(
-                selectedIndex: indice,
-                labelType: NavigationRailLabelType.all,
-                onDestinationSelected: (i) => setState(() => _indice = i),
-                destinations: [
-                  for (final m in visibles)
-                    NavigationRailDestination(icon: Icon(m.icono), label: Text(m.titulo)),
-                ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: cuerpo),
-            ])
+          ? Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: indice,
+                  labelType: NavigationRailLabelType.all,
+                  onDestinationSelected: (i) => setState(() => _indice = i),
+                  destinations: [
+                    for (final m in visibles)
+                      NavigationRailDestination(
+                        icon: Icon(m.icono),
+                        label: Text(m.titulo),
+                      ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: cuerpo),
+              ],
+            )
           : cuerpo,
       bottomNavigationBar: ancho || visibles.length < 2
           ? null
-          : NavigationBar(
-              selectedIndex: indice,
-              onDestinationSelected: (i) => setState(() => _indice = i),
-              destinations: [
-                for (final m in visibles)
-                  NavigationDestination(icon: Icon(m.icono), label: m.titulo),
-              ],
+          : NavigationBarTheme(
+              data: NavigationBarThemeData(
+                labelTextStyle: WidgetStateProperty.all(
+                  const TextStyle(fontSize: 10),
+                ),
+              ),
+              child: NavigationBar(
+                selectedIndex: indice,
+                onDestinationSelected: (i) => setState(() => _indice = i),
+                destinations: [
+                  for (final m in visibles)
+                    NavigationDestination(icon: Icon(m.icono), label: m.titulo),
+                ],
+              ),
             ),
     );
   }
-}
-
-class _ModuloPendiente extends StatelessWidget {
-  const _ModuloPendiente(this.nombre);
-  final String nombre;
-
-  @override
-  Widget build(BuildContext context) => VistaMensaje(
-        icono: Icons.construction,
-        titulo: 'Módulo "$nombre"',
-        detalle: 'Pendiente de integración (desarrollado por el integrante 3).',
-      );
 }

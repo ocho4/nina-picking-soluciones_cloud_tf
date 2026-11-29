@@ -18,7 +18,8 @@ DateTime? leerFecha(dynamic valor) {
 }
 
 int _entero(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
-double _decimal(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+double _decimal(dynamic v) =>
+    v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
 class Usuario {
   const Usuario({
@@ -68,18 +69,23 @@ class Ubicacion {
       'Puesto $puesto · Zona $zona · Estante $estante · Nivel $nivel';
 
   /// Clave para ordenar la ruta de picking (puesto → zona → estante → nivel).
-  String get claveRuta => '$puesto|$zona|${estante.padLeft(3, '0')}|${nivel.padLeft(3, '0')}';
+  String get claveRuta =>
+      '$puesto|$zona|${estante.padLeft(3, '0')}|${nivel.padLeft(3, '0')}';
 
   factory Ubicacion.fromMap(String id, Map<String, dynamic> m) => Ubicacion(
-        id: id,
-        puesto: '${m['puesto'] ?? ''}',
-        zona: '${m['zona'] ?? ''}',
-        estante: '${m['estante'] ?? ''}',
-        nivel: '${m['nivel'] ?? ''}',
-      );
+    id: id,
+    puesto: '${m['puesto'] ?? ''}',
+    zona: '${m['zona'] ?? ''}',
+    estante: '${m['estante'] ?? ''}',
+    nivel: '${m['nivel'] ?? ''}',
+  );
 
-  Map<String, dynamic> toMap() =>
-      {'puesto': puesto, 'zona': zona, 'estante': estante, 'nivel': nivel};
+  Map<String, dynamic> toMap() => {
+    'puesto': puesto,
+    'zona': zona,
+    'estante': estante,
+    'nivel': nivel,
+  };
 }
 
 class Producto {
@@ -108,28 +114,28 @@ class Producto {
   bool get stockBajo => stock <= stockMinimo;
 
   factory Producto.fromMap(String id, Map<String, dynamic> m) => Producto(
-        id: id,
-        codigo: '${m['codigo'] ?? ''}',
-        nombre: '${m['nombre'] ?? ''}',
-        categoria: '${m['categoria'] ?? ''}',
-        precio: _decimal(m['precio']),
-        stock: _entero(m['stock']),
-        stockMinimo: _entero(m['stockMinimo']),
-        ubicacionId: '${m['ubicacionId'] ?? ''}',
-        unidad: '${m['unidad'] ?? 'und'}',
-      );
+    id: id,
+    codigo: '${m['codigo'] ?? ''}',
+    nombre: '${m['nombre'] ?? ''}',
+    categoria: '${m['categoria'] ?? ''}',
+    precio: _decimal(m['precio']),
+    stock: _entero(m['stock']),
+    stockMinimo: _entero(m['stockMinimo']),
+    ubicacionId: '${m['ubicacionId'] ?? ''}',
+    unidad: '${m['unidad'] ?? 'und'}',
+  );
 
   Producto copyWith({int? stock}) => Producto(
-        id: id,
-        codigo: codigo,
-        nombre: nombre,
-        categoria: categoria,
-        precio: precio,
-        stock: stock ?? this.stock,
-        stockMinimo: stockMinimo,
-        ubicacionId: ubicacionId,
-        unidad: unidad,
-      );
+    id: id,
+    codigo: codigo,
+    nombre: nombre,
+    categoria: categoria,
+    precio: precio,
+    stock: stock ?? this.stock,
+    stockMinimo: stockMinimo,
+    ubicacionId: ubicacionId,
+    unidad: unidad,
+  );
 }
 
 class Pedido {
@@ -174,25 +180,25 @@ class Pedido {
   final String? observaciones;
 
   factory Pedido.fromMap(String id, Map<String, dynamic> m) => Pedido(
-        id: id,
-        codigo: '${m['codigo'] ?? id}',
-        cliente: '${m['cliente'] ?? ''}',
-        telefonoCliente: m['telefonoCliente'] as String?,
-        canal: CanalVenta.desde(m['canal'] as String?),
-        prioridad: Prioridad.desde(m['prioridad'] as String?),
-        horaRecojo: leerFecha(m['horaRecojo']) ?? DateTime.now(),
-        estado: EstadoPedido.desde(m['estado'] as String?),
-        vendedorId: '${m['vendedorId'] ?? ''}',
-        vendedorNombre: '${m['vendedorNombre'] ?? ''}',
-        almaceneroId: m['almaceneroId'] as String?,
-        almaceneroNombre: m['almaceneroNombre'] as String?,
-        total: _decimal(m['total']),
-        cantidadItems: _entero(m['cantidadItems']),
-        fechaCreacion: leerFecha(m['fechaCreacion']) ?? DateTime.now(),
-        fechaInicioPicking: leerFecha(m['fechaInicioPicking']),
-        fechaFinPicking: leerFecha(m['fechaFinPicking']),
-        observaciones: m['observaciones'] as String?,
-      );
+    id: id,
+    codigo: '${m['codigo'] ?? id}',
+    cliente: '${m['cliente'] ?? ''}',
+    telefonoCliente: m['telefonoCliente'] as String?,
+    canal: CanalVenta.desde(m['canal'] as String?),
+    prioridad: Prioridad.desde(m['prioridad'] as String?),
+    horaRecojo: leerFecha(m['horaRecojo']) ?? DateTime.now(),
+    estado: EstadoPedido.desde(m['estado'] as String?),
+    vendedorId: '${(m['vendedorId'] ?? m['vendedorUid']) ?? ''}',
+    vendedorNombre: '${m['vendedorNombre'] ?? ''}',
+    almaceneroId: (m['almaceneroId'] ?? m['operarioUid']) as String?,
+    almaceneroNombre: m['almaceneroNombre'] as String?,
+    total: _decimal(m['total']),
+    cantidadItems: _entero(m['cantidadItems']),
+    fechaCreacion: leerFecha(m['fechaCreacion']) ?? DateTime.now(),
+    fechaInicioPicking: leerFecha(m['fechaInicioPicking']),
+    fechaFinPicking: leerFecha(m['fechaFinPicking']),
+    observaciones: m['observaciones'] as String?,
+  );
 
   Pedido copyWith({
     EstadoPedido? estado,
@@ -200,27 +206,26 @@ class Pedido {
     String? almaceneroNombre,
     DateTime? fechaInicioPicking,
     DateTime? fechaFinPicking,
-  }) =>
-      Pedido(
-        id: id,
-        codigo: codigo,
-        cliente: cliente,
-        telefonoCliente: telefonoCliente,
-        canal: canal,
-        prioridad: prioridad,
-        horaRecojo: horaRecojo,
-        estado: estado ?? this.estado,
-        vendedorId: vendedorId,
-        vendedorNombre: vendedorNombre,
-        almaceneroId: almaceneroId ?? this.almaceneroId,
-        almaceneroNombre: almaceneroNombre ?? this.almaceneroNombre,
-        total: total,
-        cantidadItems: cantidadItems,
-        fechaCreacion: fechaCreacion,
-        fechaInicioPicking: fechaInicioPicking ?? this.fechaInicioPicking,
-        fechaFinPicking: fechaFinPicking ?? this.fechaFinPicking,
-        observaciones: observaciones,
-      );
+  }) => Pedido(
+    id: id,
+    codigo: codigo,
+    cliente: cliente,
+    telefonoCliente: telefonoCliente,
+    canal: canal,
+    prioridad: prioridad,
+    horaRecojo: horaRecojo,
+    estado: estado ?? this.estado,
+    vendedorId: vendedorId,
+    vendedorNombre: vendedorNombre,
+    almaceneroId: almaceneroId ?? this.almaceneroId,
+    almaceneroNombre: almaceneroNombre ?? this.almaceneroNombre,
+    total: total,
+    cantidadItems: cantidadItems,
+    fechaCreacion: fechaCreacion,
+    fechaInicioPicking: fechaInicioPicking ?? this.fechaInicioPicking,
+    fechaFinPicking: fechaFinPicking ?? this.fechaFinPicking,
+    observaciones: observaciones,
+  );
 
   /// Orden para picking: primero prioridad, luego hora de recojo.
   static int compararParaPicking(Pedido a, Pedido b) {
@@ -258,28 +263,28 @@ class ItemPedido {
   double get subtotal => cantidadSolicitada * precioUnitario;
 
   factory ItemPedido.fromMap(String id, Map<String, dynamic> m) => ItemPedido(
-        id: id,
-        pedidoId: '${m['pedidoId'] ?? ''}',
-        productoId: '${m['productoId'] ?? ''}',
-        codigoProducto: '${m['codigoProducto'] ?? ''}',
-        nombreProducto: '${m['nombreProducto'] ?? ''}',
-        cantidadSolicitada: _entero(m['cantidadSolicitada']),
-        cantidadRecolectada: _entero(m['cantidadRecolectada']),
-        precioUnitario: _decimal(m['precioUnitario']),
-        ubicacionId: '${m['ubicacionId'] ?? ''}',
-      );
+    id: id,
+    pedidoId: '${m['pedidoId'] ?? ''}',
+    productoId: '${m['productoId'] ?? ''}',
+    codigoProducto: '${m['codigoProducto'] ?? ''}',
+    nombreProducto: '${m['nombreProducto'] ?? ''}',
+    cantidadSolicitada: _entero((m['cantidadSolicitada'] ?? m['cantidad'])),
+    cantidadRecolectada: _entero(m['cantidadRecolectada']),
+    precioUnitario: _decimal(m['precioUnitario']),
+    ubicacionId: '${m['ubicacionId'] ?? ''}',
+  );
 
   ItemPedido copyWith({int? cantidadRecolectada}) => ItemPedido(
-        id: id,
-        pedidoId: pedidoId,
-        productoId: productoId,
-        codigoProducto: codigoProducto,
-        nombreProducto: nombreProducto,
-        cantidadSolicitada: cantidadSolicitada,
-        cantidadRecolectada: cantidadRecolectada ?? this.cantidadRecolectada,
-        precioUnitario: precioUnitario,
-        ubicacionId: ubicacionId,
-      );
+    id: id,
+    pedidoId: pedidoId,
+    productoId: productoId,
+    codigoProducto: codigoProducto,
+    nombreProducto: nombreProducto,
+    cantidadSolicitada: cantidadSolicitada,
+    cantidadRecolectada: cantidadRecolectada ?? this.cantidadRecolectada,
+    precioUnitario: precioUnitario,
+    ubicacionId: ubicacionId,
+  );
 }
 
 class Incidencia {
@@ -307,16 +312,32 @@ class Incidencia {
   final String reportadoPorNombre;
   final DateTime fecha;
 
+  factory Incidencia.fromMap(String id, Map<String, dynamic> m) => Incidencia(
+    id: id,
+    pedidoId: '${m['pedidoId'] ?? ''}',
+    productoId: m['productoId'] as String?,
+    nombreProducto: m['nombreProducto'] as String?,
+    tipo: TipoIncidencia.desde(m['tipo'] as String?),
+    descripcion: '${m['descripcion'] ?? ''}',
+    estado: '${m['estado'] ?? 'abierta'}'
+        .trim()
+        .toLowerCase()
+        .replaceAll(' ', '_')
+        .replaceAll('ó', 'o'),
+    reportadoPorId: '${m['reportadoPor'] ?? m['reportadoPorId'] ?? ''}',
+    reportadoPorNombre: '${m['reportadoPorNombre'] ?? ''}',
+    fecha: leerFecha(m['fecha']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+  );
   Map<String, dynamic> toMap() => {
-        'pedidoId': pedidoId,
-        'productoId': productoId,
-        'nombreProducto': nombreProducto,
-        'tipo': tipo.valor,
-        'descripcion': descripcion,
-        'estado': estado,
-        'reportadoPorId': reportadoPorId,
-        'reportadoPorNombre': reportadoPorNombre,
-      };
+    'pedidoId': pedidoId,
+    'productoId': productoId,
+    'nombreProducto': nombreProducto,
+    'tipo': tipo.valor,
+    'descripcion': descripcion,
+    'estado': estado,
+    'reportadoPorId': reportadoPorId,
+    'reportadoPorNombre': reportadoPorNombre,
+  };
 }
 
 /// Línea de un pedido nuevo (antes de guardarlo).
@@ -352,15 +373,15 @@ class NuevoPedido {
   double get total => lineas.fold(0, (s, l) => s + l.subtotal);
 
   Map<String, dynamic> toPayload() => {
-        'cliente': cliente,
-        'telefonoCliente': telefonoCliente,
-        'canal': canal.valor,
-        'prioridad': prioridad.valor,
-        'horaRecojo': horaRecojo.toUtc().toIso8601String(),
-        'observaciones': observaciones,
-        'items': [
-          for (final l in lineas)
-            {'productoId': l.producto.id, 'cantidad': l.cantidad},
-        ],
-      };
+    'cliente': cliente,
+    'telefonoCliente': telefonoCliente,
+    'canal': canal.valor,
+    'prioridad': prioridad.valor,
+    'horaRecojo': horaRecojo.toUtc().toIso8601String(),
+    'observaciones': observaciones,
+    'items': [
+      for (final l in lineas)
+        {'productoId': l.producto.id, 'cantidad': l.cantidad},
+    ],
+  };
 }
