@@ -67,7 +67,7 @@ class PedidoDetalleScreen extends StatelessWidget {
                       for (final i in s.data!)
                         ListTile(
                           title: Text(i.nombreProducto),
-                          subtitle: Text('${i.codigoProducto} · ${Formato.soles(i.precioUnitario)} c/u'
+                          subtitle: Text('${i.codigoProducto} · ${Formato.importe(i.precioUnitario)}'
                               '\nRecolectado: ${i.cantidadRecolectada}/${i.cantidadSolicitada}'),
                           isThreeLine: true,
                           trailing: Column(
@@ -76,14 +76,14 @@ class PedidoDetalleScreen extends StatelessWidget {
                             children: [
                               Text('x${i.cantidadSolicitada}',
                                   style: const TextStyle(fontWeight: FontWeight.bold)),
-                              Text(Formato.soles(i.subtotal)),
+                              Text(Formato.importe(i.subtotal)),
                             ],
                           ),
                         ),
                       const Divider(height: 1),
                       ListTile(
                         title: const Text('Total', style: TextStyle(fontWeight: FontWeight.bold)),
-                        trailing: Text(Formato.soles(p.total),
+                        trailing: Text(Formato.importe(p.total),
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       ),
                     ]),

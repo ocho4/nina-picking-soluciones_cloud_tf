@@ -9,7 +9,7 @@ import '../auth/sesion_controller.dart';
 
 /// Acceso rápido al registro de incidencias desde el picking.
 /// (El módulo completo de incidencias —listado y cambio de estado— es del
-/// integrante 3; este formulario guarda en la misma colección `incidencias`.)
+/// integrante 3; este formulario guarda en la misma colección `incidentes`.)
 class RegistrarIncidenciaScreen extends StatefulWidget {
   const RegistrarIncidenciaScreen({super.key, required this.pedido, required this.items, this.itemInicial});
 

@@ -300,10 +300,10 @@ class DemoNinaRepository implements NinaRepository {
     bool recolectado = false,
   }) {
     final id = 'p${++_secuencia}';
-    var total = 0.0;
+    final lineasValoradas = <LineaPedido>[];
     for (final (prodId, cant) in lineas) {
       final prod = _productos[prodId]!;
-      total += prod.precio * cant;
+      lineasValoradas.add(LineaPedido(producto: prod, cantidad: cant));
       final itemId = '$id-$prodId';
       _items[itemId] = ItemPedido(
         id: itemId,
@@ -330,7 +330,7 @@ class DemoNinaRepository implements NinaRepository {
       vendedorNombre: vendedor.nombre,
       almaceneroId: almacenero?.uid,
       almaceneroNombre: almacenero?.nombre,
-      total: total,
+      total: NuevoPedido.calcularTotal(lineasValoradas),
       cantidadItems: lineas.length,
       fechaCreacion: creado ?? DateTime.now(),
       observaciones: observaciones,

@@ -17,7 +17,7 @@ String csvPedidos(List<Pedido> pedidos) {
         p.cliente,
         p.estado.etiqueta,
         Formato.fechaHora(p.fechaCreacion),
-        p.total.toStringAsFixed(2),
+        p.total?.toStringAsFixed(2) ?? '',
       ],
   ].map((fila) => fila.map(celda).join(',')).join('\r\n');
 }

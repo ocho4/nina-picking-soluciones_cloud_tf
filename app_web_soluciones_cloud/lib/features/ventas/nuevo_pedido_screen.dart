@@ -48,7 +48,7 @@ class _NuevoPedidoScreenState extends State<NuevoPedidoScreen> {
     super.dispose();
   }
 
-  double get _total => _lineas.fold(0, (s, l) => s + l.subtotal);
+  double? get _total => NuevoPedido.calcularTotal(_lineas);
 
   Future<void> _elegirHora() async {
     final fecha = await showDatePicker(
@@ -226,7 +226,7 @@ class _NuevoPedidoScreenState extends State<NuevoPedidoScreen> {
             Expanded(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Total'),
-                Text(Formato.soles(_total),
+                Text(Formato.importe(_total),
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: NinaColores.primario)),
               ]),
             ),
@@ -288,9 +288,9 @@ class _LineaProductoState extends State<_LineaProducto> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${p.codigo} · ${Formato.soles(p.precio)} · Stock: ${p.stock}',
+              Text('${p.codigo} · ${Formato.importe(p.precio)} · Stock: ${p.stock}',
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-              Text('Subtotal: ${Formato.soles(l.subtotal)}', style: const TextStyle(fontSize: 13)),
+              Text('Subtotal: ${Formato.importe(l.subtotal)}', style: const TextStyle(fontSize: 13)),
             ]),
           ),
           IconButton(
@@ -388,7 +388,7 @@ class _SelectorProductoState extends State<_SelectorProducto> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(Formato.soles(p.precio), style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Text(Formato.importe(p.precio), style: const TextStyle(fontWeight: FontWeight.bold)),
                           Text(sinStock ? 'Sin stock' : 'Stock: ${p.stock}',
                               style: TextStyle(
                                   fontSize: 12,

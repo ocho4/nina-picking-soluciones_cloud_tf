@@ -176,7 +176,8 @@ class _TarjetaPicking extends StatelessWidget {
                     Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.shopping_cart_outlined, size: 16, color: Colors.grey.shade600),
                       const SizedBox(width: 4),
-                      Text('${p.cantidadItems} producto(s)', style: TextStyle(color: Colors.grey.shade700)),
+                      if (p.cantidadItems != null)
+                        Text('${p.cantidadItems} producto(s)', style: TextStyle(color: Colors.grey.shade700)),
                     ]),
                   ]),
                   if (p.almaceneroNombre != null) ...[

@@ -98,7 +98,9 @@ class FirebaseNinaRepository implements NinaRepository {
 
   @override
   Stream<List<Pedido>> pedidos() => _pedidos.snapshots().map(
-    (s) => s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList(),
+    (s) =>
+        s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion)),
   );
 
   @override
@@ -121,11 +123,26 @@ class FirebaseNinaRepository implements NinaRepository {
       .map((d) => d.data() == null ? null : Pedido.fromMap(d.id, d.data()!));
 
   @override
-  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => _itemsDe(pedidoId)
-      .snapshots()
-      .map(
-        (s) => s.docs.map((d) => ItemPedido.fromMap(d.id, d.data())).toList(),
-      );
+  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) =>
+      _itemsDe(pedidoId).snapshots().asyncMap((s) async {
+        final necesitaCatalogo = s.docs.any((d) {
+          final datos = d.data();
+          return datos['codigoProducto'] == null ||
+              datos['nombreProducto'] == null ||
+              datos['ubicacionId'] == null;
+        });
+        final catalogo = necesitaCatalogo
+            ? {for (final p in await productos()) p.id: p}
+            : const <String, Producto>{};
+        return [
+          for (final d in s.docs)
+            ItemPedido.fromMap(
+              d.id,
+              d.data(),
+              producto: catalogo[d.data()['productoId']],
+            ),
+        ];
+      });
 
   @override
   Future<List<Producto>> productos() async {
@@ -190,7 +207,13 @@ class FirebaseNinaRepository implements NinaRepository {
             'vendedorNombre': vendedor.nombre,
             'operarioUid': null,
             'almaceneroNombre': null,
-            'total': pedido.total,
+            'total': NuevoPedido.calcularTotal([
+              for (var i = 0; i < pedido.lineas.length; i++)
+                LineaPedido(
+                  producto: productos[i],
+                  cantidad: pedido.lineas[i].cantidad,
+                ),
+            ]),
             'cantidadItems': pedido.lineas.length,
             'observaciones': pedido.observaciones,
             'fechaCreacion': FieldValue.serverTimestamp(),
@@ -205,6 +228,7 @@ class FirebaseNinaRepository implements NinaRepository {
               'nombreProducto': p.nombre,
               'cantidad': l.cantidad,
               'cantidadRecolectada': 0,
+              'estado': 'Pendiente',
               'precioUnitario': p.precio,
               'ubicacionId': p.ubicacionId,
             });
@@ -280,7 +304,18 @@ class FirebaseNinaRepository implements NinaRepository {
           }
           final p = Pedido.fromMap(pedidoSnap.id, pedidoSnap.data()!);
           _verificarResponsable(p, almacenero);
-          final item = ItemPedido.fromMap(itemSnap.id, itemSnap.data()!);
+          final itemDatos = itemSnap.data()!;
+          final prodRef = _productos.doc('${itemDatos['productoId']}');
+          final prodSnap = await tx.get(prodRef);
+          if (!prodSnap.exists) {
+            throw const NinaException('El producto no existe.');
+          }
+          final prod = Producto.fromMap(prodSnap.id, prodSnap.data()!);
+          final item = ItemPedido.fromMap(
+            itemSnap.id,
+            itemDatos,
+            producto: prod,
+          );
           final error = Validaciones.confirmacionRecoleccion(
             item: item,
             codigoLeido: codigoLeido,
@@ -288,17 +323,18 @@ class FirebaseNinaRepository implements NinaRepository {
           );
           if (error != null) throw NinaException(error);
 
-          final prodRef = _productos.doc(item.productoId);
-          final prodSnap = await tx.get(prodRef);
-          final prod = Producto.fromMap(prodSnap.id, prodSnap.data() ?? {});
           if (prod.stock < cantidad) {
             throw NinaException(
               'Stock insuficiente de ${item.nombreProducto} '
               '(sistema: ${prod.stock}). Registra una incidencia.',
             );
           }
+          final recolectada = item.cantidadRecolectada + cantidad;
           tx.update(itemRef, {
-            'cantidadRecolectada': FieldValue.increment(cantidad),
+            'cantidadRecolectada': recolectada,
+            'estado': recolectada == item.cantidadSolicitada
+                ? 'Recolectado'
+                : 'Pendiente',
           });
           tx.update(prodRef, {'stock': FieldValue.increment(-cantidad)});
         })
