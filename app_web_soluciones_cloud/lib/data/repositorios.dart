@@ -23,6 +23,10 @@ abstract class NinaRepository {
   Future<List<Producto>> productos();
   Future<Map<String, Ubicacion>> ubicaciones();
 
+  Stream<List<Incidencia>> observarIncidencias();
+  Future<void> avanzarPedido(String id, EstadoPedido origen, Usuario usuario);
+  Future<void> avanzarIncidencia(Incidencia incidencia, Usuario usuario);
+
   // ---------- Ventas ----------
   /// Devuelve el id del pedido creado.
   Future<String> registrarPedido(NuevoPedido pedido, Usuario vendedor);
@@ -49,3 +53,38 @@ abstract class NinaRepository {
 /// red reintenta la solicitud).
 String nuevoIdOperacion(String uid) =>
     '$uid-${DateTime.now().microsecondsSinceEpoch}';
+
+EstadoPedido siguientePedido(EstadoPedido origen, Usuario u) {
+  if (u.rol != Rol.supervisor || !u.activo) {
+    throw StateError('Se requiere un supervisor activo.');
+  }
+  return switch (origen) {
+    EstadoPedido.preparado => EstadoPedido.validado,
+    EstadoPedido.validado => EstadoPedido.despachado,
+    _ => throw StateError('El pedido no admite esta acción.'),
+  };
+}
+
+String siguienteIncidencia(String origen, Usuario u) {
+  if (u.rol != Rol.supervisor || !u.activo) {
+    throw StateError('Se requiere un supervisor activo.');
+  }
+  return switch (origen) {
+    'abierta' => 'en_revision',
+    'en_revision' => 'resuelta',
+    _ => throw StateError('La incidencia no admite esta acción.'),
+  };
+}
+
+void verificarCantidades(List<ItemPedido> items) {
+  if (items.isEmpty ||
+      items.any(
+        (i) =>
+            i.cantidadSolicitada <= 0 ||
+            i.cantidadRecolectada != i.cantidadSolicitada,
+      )) {
+    throw StateError(
+      'Las cantidades recolectadas deben coincidir con las solicitadas.',
+    );
+  }
+}

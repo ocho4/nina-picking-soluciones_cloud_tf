@@ -12,8 +12,8 @@ import 'repositorios.dart';
 /// El rol se lee del documento `usuarios/{uid}` en Firestore.
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository({FirebaseAuth? auth, FirebaseFirestore? db})
-      : _auth = auth ?? FirebaseAuth.instance,
-        _db = db ?? FirebaseFirestore.instance;
+    : _auth = auth ?? FirebaseAuth.instance,
+      _db = db ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
@@ -23,14 +23,12 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Stream<Usuario?> sesion() {
-    return _auth.authStateChanges().asyncExpand((user) {
-      if (user == null) return Stream<Usuario?>.value(null);
-      return _perfil(user.uid).snapshots().map((doc) {
-        final data = doc.data();
-        if (data == null) return null;
-        final u = Usuario.fromMap(user.uid, data);
-        return (u == null || !u.activo) ? null : u;
-      });
+    return _auth.authStateChanges().asyncMap((user) async {
+      if (user == null) return null;
+      final doc = await _perfil(user.uid).get();
+      final data = doc.data();
+      final perfil = data == null ? null : Usuario.fromMap(user.uid, data);
+      return perfil?.activo == true ? perfil : null;
     });
   }
 
@@ -46,7 +44,8 @@ class FirebaseAuthRepository implements AuthRepository {
     if (usuario == null) {
       await _auth.signOut();
       throw const NinaException(
-          'Tu cuenta no tiene un rol asignado. Contacta al supervisor.');
+        'Tu cuenta no tiene un rol asignado. Contacta al supervisor.',
+      );
     }
     if (!usuario.activo) {
       await _auth.signOut();
@@ -65,9 +64,10 @@ class FirebaseNinaRepository implements NinaRepository {
     FirebaseFirestore? db,
     FirebaseFunctions? functions,
     this.usarFunciones = AppConfig.usarCloudFunctions,
-  })  : _db = db ?? FirebaseFirestore.instance,
-        _fn = functions ??
-            FirebaseFunctions.instanceFor(region: AppConfig.regionFunciones);
+  }) : _db = db ?? FirebaseFirestore.instance,
+       _fn =
+           functions ??
+           FirebaseFunctions.instanceFor(region: AppConfig.regionFunciones);
 
   final FirebaseFirestore _db;
   final FirebaseFunctions _fn;
@@ -75,13 +75,17 @@ class FirebaseNinaRepository implements NinaRepository {
 
   CollectionReference<Map<String, dynamic>> get _pedidos =>
       _db.collection(Colecciones.pedidos);
-  CollectionReference<Map<String, dynamic>> get _items =>
-      _db.collection(Colecciones.itemsPedido);
+  CollectionReference<Map<String, dynamic>> _itemsDe(String id) =>
+      _pedidos.doc(id).collection('items');
+  String _estado(EstadoPedido estado) =>
+      estado == EstadoPedido.preparado ? 'Armado' : estado.etiqueta;
   CollectionReference<Map<String, dynamic>> get _productos =>
       _db.collection(Colecciones.productos);
 
   Future<Map<String, dynamic>> _llamar(
-      String nombre, Map<String, dynamic> datos) async {
+    String nombre,
+    Map<String, dynamic> datos,
+  ) async {
     final res = await _fn
         .httpsCallable(nombre)
         .call<dynamic>(datos)
@@ -93,18 +97,22 @@ class FirebaseNinaRepository implements NinaRepository {
   // ---------------- Consultas ----------------
 
   @override
-  Stream<List<Pedido>> pedidos() => _pedidos
-      .orderBy('fechaCreacion', descending: true)
-      .limit(300)
-      .snapshots()
-      .map((s) => s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList());
+  Stream<List<Pedido>> pedidos() => _pedidos.snapshots().map(
+    (s) => s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList(),
+  );
 
   @override
   Stream<List<Pedido>> pedidosPorEstado(List<EstadoPedido> estados) => _pedidos
-      .where('estado', whereIn: estados.map((e) => e.valor).toList())
+      .where(
+        'estado',
+        whereIn: estados.expand((e) => [e.valor, _estado(e)]).toSet().toList(),
+      )
       .snapshots()
-      .map((s) => s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList()
-        ..sort(Pedido.compararParaPicking));
+      .map(
+        (s) =>
+            s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList()
+              ..sort(Pedido.compararParaPicking),
+      );
 
   @override
   Stream<Pedido?> pedido(String pedidoId) => _pedidos
@@ -113,11 +121,11 @@ class FirebaseNinaRepository implements NinaRepository {
       .map((d) => d.data() == null ? null : Pedido.fromMap(d.id, d.data()!));
 
   @override
-  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => _items
-      .where('pedidoId', isEqualTo: pedidoId)
+  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => _itemsDe(pedidoId)
       .snapshots()
-      .map((s) =>
-          s.docs.map((d) => ItemPedido.fromMap(d.id, d.data())).toList());
+      .map(
+        (s) => s.docs.map((d) => ItemPedido.fromMap(d.id, d.data())).toList(),
+      );
 
   @override
   Future<List<Producto>> productos() async {
@@ -153,52 +161,56 @@ class FirebaseNinaRepository implements NinaRepository {
     // Modo directo (desarrollo): transacción que valida stock y crea
     // el pedido con sus ítems de forma atómica.
     final pedidoRef = _pedidos.doc();
-    await _db.runTransaction((tx) async {
-      final productos = <Producto>[];
-      for (final l in pedido.lineas) {
-        final snap = await tx.get(_productos.doc(l.producto.id));
-        if (!snap.exists) {
-          throw NinaException('${l.producto.nombre} ya no existe.');
-        }
-        final p = Producto.fromMap(snap.id, snap.data()!);
-        if (p.stock < l.cantidad) {
-          throw NinaException('Stock insuficiente de ${p.nombre} '
-              '(disponible: ${p.stock}).');
-        }
-        productos.add(p);
-      }
-      tx.set(pedidoRef, {
-        'codigo': _codigoPedido(),
-        'cliente': pedido.cliente.trim(),
-        'telefonoCliente': pedido.telefonoCliente,
-        'canal': pedido.canal.valor,
-        'prioridad': pedido.prioridad.valor,
-        'horaRecojo': Timestamp.fromDate(pedido.horaRecojo),
-        'estado': EstadoPedido.pendiente.valor,
-        'vendedorId': vendedor.uid,
-        'vendedorNombre': vendedor.nombre,
-        'almaceneroId': null,
-        'almaceneroNombre': null,
-        'total': pedido.total,
-        'cantidadItems': pedido.lineas.length,
-        'observaciones': pedido.observaciones,
-        'fechaCreacion': FieldValue.serverTimestamp(),
-      });
-      for (var i = 0; i < pedido.lineas.length; i++) {
-        final l = pedido.lineas[i];
-        final p = productos[i];
-        tx.set(_items.doc(), {
-          'pedidoId': pedidoRef.id,
-          'productoId': p.id,
-          'codigoProducto': p.codigo,
-          'nombreProducto': p.nombre,
-          'cantidadSolicitada': l.cantidad,
-          'cantidadRecolectada': 0,
-          'precioUnitario': p.precio,
-          'ubicacionId': p.ubicacionId,
-        });
-      }
-    }).timeout(AppConfig.tiempoMaximoRed);
+    await _db
+        .runTransaction((tx) async {
+          final productos = <Producto>[];
+          for (final l in pedido.lineas) {
+            final snap = await tx.get(_productos.doc(l.producto.id));
+            if (!snap.exists) {
+              throw NinaException('${l.producto.nombre} ya no existe.');
+            }
+            final p = Producto.fromMap(snap.id, snap.data()!);
+            if (p.stock < l.cantidad) {
+              throw NinaException(
+                'Stock insuficiente de ${p.nombre} '
+                '(disponible: ${p.stock}).',
+              );
+            }
+            productos.add(p);
+          }
+          tx.set(pedidoRef, {
+            'codigo': _codigoPedido(),
+            'cliente': pedido.cliente.trim(),
+            'telefonoCliente': pedido.telefonoCliente,
+            'canal': pedido.canal.valor,
+            'prioridad': pedido.prioridad.valor,
+            'horaRecojo': Timestamp.fromDate(pedido.horaRecojo),
+            'estado': _estado(EstadoPedido.pendiente),
+            'vendedorUid': vendedor.uid,
+            'vendedorNombre': vendedor.nombre,
+            'operarioUid': null,
+            'almaceneroNombre': null,
+            'total': pedido.total,
+            'cantidadItems': pedido.lineas.length,
+            'observaciones': pedido.observaciones,
+            'fechaCreacion': FieldValue.serverTimestamp(),
+          });
+          for (var i = 0; i < pedido.lineas.length; i++) {
+            final l = pedido.lineas[i];
+            final p = productos[i];
+            tx.set(_itemsDe(pedidoRef.id).doc(), {
+              'pedidoId': pedidoRef.id,
+              'productoId': p.id,
+              'codigoProducto': p.codigo,
+              'nombreProducto': p.nombre,
+              'cantidad': l.cantidad,
+              'cantidadRecolectada': 0,
+              'precioUnitario': p.precio,
+              'ubicacionId': p.ubicacionId,
+            });
+          }
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
     return pedidoRef.id;
   }
 
@@ -217,22 +229,25 @@ class FirebaseNinaRepository implements NinaRepository {
       await _llamar(Funciones.tomarPedido, {'pedidoId': pedidoId});
       return;
     }
-    await _db.runTransaction((tx) async {
-      final ref = _pedidos.doc(pedidoId);
-      final snap = await tx.get(ref);
-      if (!snap.exists) throw const NinaException('El pedido no existe.');
-      final p = Pedido.fromMap(snap.id, snap.data()!);
-      if (p.estado != EstadoPedido.pendiente) {
-        throw const NinaException(
-            'Este pedido ya fue tomado por otro almacenero.');
-      }
-      tx.update(ref, {
-        'estado': EstadoPedido.enPreparacion.valor,
-        'almaceneroId': almacenero.uid,
-        'almaceneroNombre': almacenero.nombre,
-        'fechaInicioPicking': FieldValue.serverTimestamp(),
-      });
-    }).timeout(AppConfig.tiempoMaximoRed);
+    await _db
+        .runTransaction((tx) async {
+          final ref = _pedidos.doc(pedidoId);
+          final snap = await tx.get(ref);
+          if (!snap.exists) throw const NinaException('El pedido no existe.');
+          final p = Pedido.fromMap(snap.id, snap.data()!);
+          if (p.estado != EstadoPedido.pendiente) {
+            throw const NinaException(
+              'Este pedido ya fue tomado por otro almacenero.',
+            );
+          }
+          tx.update(ref, {
+            'estado': _estado(EstadoPedido.enPreparacion),
+            'operarioUid': almacenero.uid,
+            'almaceneroNombre': almacenero.nombre,
+            'fechaInicioPicking': FieldValue.serverTimestamp(),
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
   }
 
   @override
@@ -255,30 +270,39 @@ class FirebaseNinaRepository implements NinaRepository {
     }
     // Modo directo: transacción que suma lo recolectado y descuenta el stock
     // una sola vez (nunca supera la cantidad solicitada).
-    await _db.runTransaction((tx) async {
-      final pedidoSnap = await tx.get(_pedidos.doc(pedidoId));
-      final itemRef = _items.doc(itemId);
-      final itemSnap = await tx.get(itemRef);
-      if (!pedidoSnap.exists || !itemSnap.exists) {
-        throw const NinaException('El pedido o el producto ya no existe.');
-      }
-      final p = Pedido.fromMap(pedidoSnap.id, pedidoSnap.data()!);
-      _verificarResponsable(p, almacenero);
-      final item = ItemPedido.fromMap(itemSnap.id, itemSnap.data()!);
-      final error = Validaciones.confirmacionRecoleccion(
-          item: item, codigoLeido: codigoLeido, cantidad: cantidad);
-      if (error != null) throw NinaException(error);
+    await _db
+        .runTransaction((tx) async {
+          final pedidoSnap = await tx.get(_pedidos.doc(pedidoId));
+          final itemRef = _itemsDe(pedidoId).doc(itemId);
+          final itemSnap = await tx.get(itemRef);
+          if (!pedidoSnap.exists || !itemSnap.exists) {
+            throw const NinaException('El pedido o el producto ya no existe.');
+          }
+          final p = Pedido.fromMap(pedidoSnap.id, pedidoSnap.data()!);
+          _verificarResponsable(p, almacenero);
+          final item = ItemPedido.fromMap(itemSnap.id, itemSnap.data()!);
+          final error = Validaciones.confirmacionRecoleccion(
+            item: item,
+            codigoLeido: codigoLeido,
+            cantidad: cantidad,
+          );
+          if (error != null) throw NinaException(error);
 
-      final prodRef = _productos.doc(item.productoId);
-      final prodSnap = await tx.get(prodRef);
-      final prod = Producto.fromMap(prodSnap.id, prodSnap.data() ?? {});
-      if (prod.stock < cantidad) {
-        throw NinaException('Stock insuficiente de ${item.nombreProducto} '
-            '(sistema: ${prod.stock}). Registra una incidencia.');
-      }
-      tx.update(itemRef, {'cantidadRecolectada': FieldValue.increment(cantidad)});
-      tx.update(prodRef, {'stock': FieldValue.increment(-cantidad)});
-    }).timeout(AppConfig.tiempoMaximoRed);
+          final prodRef = _productos.doc(item.productoId);
+          final prodSnap = await tx.get(prodRef);
+          final prod = Producto.fromMap(prodSnap.id, prodSnap.data() ?? {});
+          if (prod.stock < cantidad) {
+            throw NinaException(
+              'Stock insuficiente de ${item.nombreProducto} '
+              '(sistema: ${prod.stock}). Registra una incidencia.',
+            );
+          }
+          tx.update(itemRef, {
+            'cantidadRecolectada': FieldValue.increment(cantidad),
+          });
+          tx.update(prodRef, {'stock': FieldValue.increment(-cantidad)});
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
   }
 
   @override
@@ -287,33 +311,39 @@ class FirebaseNinaRepository implements NinaRepository {
       await _llamar(Funciones.finalizarPreparacion, {'pedidoId': pedidoId});
       return;
     }
-    final itemsSnap = await _items
-        .where('pedidoId', isEqualTo: pedidoId)
+    final itemsSnap = await _itemsDe(pedidoId)
         .get()
         .timeout(AppConfig.tiempoMaximoRed);
-    await _db.runTransaction((tx) async {
-      final ref = _pedidos.doc(pedidoId);
-      final snap = await tx.get(ref);
-      if (!snap.exists) throw const NinaException('El pedido no existe.');
-      _verificarResponsable(Pedido.fromMap(snap.id, snap.data()!), almacenero);
-      final items = <ItemPedido>[];
-      for (final d in itemsSnap.docs) {
-        final s = await tx.get(d.reference);
-        items.add(ItemPedido.fromMap(s.id, s.data()!));
-      }
-      final error = Validaciones.finalizarPreparacion(items);
-      if (error != null) throw NinaException(error);
-      tx.update(ref, {
-        'estado': EstadoPedido.preparado.valor,
-        'fechaFinPicking': FieldValue.serverTimestamp(),
-      });
-    }).timeout(AppConfig.tiempoMaximoRed);
+    await _db
+        .runTransaction((tx) async {
+          final ref = _pedidos.doc(pedidoId);
+          final snap = await tx.get(ref);
+          if (!snap.exists) throw const NinaException('El pedido no existe.');
+          _verificarResponsable(
+            Pedido.fromMap(snap.id, snap.data()!),
+            almacenero,
+          );
+          final items = <ItemPedido>[];
+          for (final d in itemsSnap.docs) {
+            final s = await tx.get(d.reference);
+            items.add(ItemPedido.fromMap(s.id, s.data()!));
+          }
+          final error = Validaciones.finalizarPreparacion(items);
+          if (error != null) throw NinaException(error);
+          tx.update(ref, {
+            'estado': _estado(EstadoPedido.preparado),
+            'fechaFinPicking': FieldValue.serverTimestamp(),
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
   }
 
   void _verificarResponsable(Pedido p, Usuario u) {
     if (p.estado != EstadoPedido.enPreparacion) {
-      throw NinaException('El pedido está "${p.estado.etiqueta}" y ya no '
-          'puede modificarse.');
+      throw NinaException(
+        'El pedido está "${p.estado.etiqueta}" y ya no '
+        'puede modificarse.',
+      );
     }
     if (p.almaceneroId != u.uid) {
       throw const NinaException('Este pedido está asignado a otro almacenero.');
@@ -324,9 +354,73 @@ class FirebaseNinaRepository implements NinaRepository {
 
   @override
   Future<void> registrarIncidencia(Incidencia incidencia) async {
-    await _db.collection(Colecciones.incidencias).add({
-      ...incidencia.toMap(),
-      'fecha': FieldValue.serverTimestamp(),
-    }).timeout(AppConfig.tiempoMaximoRed);
+    await _db
+        .collection(Colecciones.incidencias)
+        .add({
+          ...incidencia.toMap(),
+          'reportadoPor': incidencia.reportadoPorId,
+          'fecha': FieldValue.serverTimestamp(),
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+  }
+
+  @override
+  Stream<List<Incidencia>> observarIncidencias() => _db
+      .collection(Colecciones.incidencias)
+      .snapshots()
+      .map(
+        (s) =>
+            s.docs.map((d) => Incidencia.fromMap(d.id, d.data())).toList()
+              ..sort((a, b) => b.fecha.compareTo(a.fecha)),
+      );
+
+  @override
+  Future<void> avanzarIncidencia(Incidencia incidencia, Usuario u) async {
+    final nuevo = siguienteIncidencia(incidencia.estado, u);
+    final ref = _db.collection(Colecciones.incidencias).doc(incidencia.id);
+    await _db.runTransaction((tx) async {
+      final datos = (await tx.get(ref)).data();
+      if (datos == null ||
+          Incidencia.fromMap(ref.id, datos).estado != incidencia.estado) {
+        throw StateError('La incidencia cambió.');
+      }
+      tx.update(ref, {
+        'estado': nuevo,
+        'atendidoPor': u.uid,
+        'fechaActualizacion': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  @override
+  Future<void> avanzarPedido(String id, EstadoPedido origen, Usuario u) async {
+    final nuevo = siguientePedido(origen, u);
+    final ref = _pedidos.doc(id);
+    final lineas = origen == EstadoPedido.preparado
+        ? await _itemsDe(id).get()
+        : null;
+    await _db.runTransaction((tx) async {
+      final datos = (await tx.get(ref)).data();
+      if (datos == null || Pedido.fromMap(id, datos).estado != origen) {
+        throw StateError('El pedido cambió.');
+      }
+      if (lineas != null) {
+        final items = <ItemPedido>[];
+        for (final d in lineas.docs) {
+          final actual = (await tx.get(d.reference)).data();
+          if (actual == null) {
+            throw StateError('Las líneas del pedido cambiaron.');
+          }
+          items.add(ItemPedido.fromMap(d.id, actual));
+        }
+        verificarCantidades(items);
+      }
+      tx.update(ref, {
+        'estado': _estado(nuevo),
+        'supervisorUid': u.uid,
+        (nuevo == EstadoPedido.validado ? 'fechaValidacion' : 'fechaDespacho'):
+            FieldValue.serverTimestamp(),
+      });
+    });
   }
 }

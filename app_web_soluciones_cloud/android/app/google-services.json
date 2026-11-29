@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "942170539404",
+    "project_id": "grupo2ninaventas",
+    "storage_bucket": "grupo2ninaventas.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:942170539404:android:aedf17a3e8eb7c018ec2a9",
+        "android_client_info": {
+          "package_name": "pe.negociosnina.app_web_soluciones_cloud"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCu0QP8GGc5we7WHYtFCoaxNHsUCtzl2_A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

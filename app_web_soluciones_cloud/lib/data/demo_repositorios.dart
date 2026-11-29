@@ -9,10 +9,30 @@ import 'repositorios.dart';
 const String contrasenaDemo = 'nina1234';
 
 const List<Usuario> usuariosDemo = [
-  Usuario(uid: 'u-vend', nombre: 'Valeria Vendedora', correo: 'vendedor@nina.pe', rol: Rol.vendedor),
-  Usuario(uid: 'u-alm', nombre: 'Andrés Almacenero', correo: 'almacenero@nina.pe', rol: Rol.almacenero),
-  Usuario(uid: 'u-sup', nombre: 'Sofía Supervisora', correo: 'supervisor@nina.pe', rol: Rol.supervisor),
-  Usuario(uid: 'u-ger', nombre: 'Gustavo Gerente', correo: 'gerente@nina.pe', rol: Rol.gerente),
+  Usuario(
+    uid: 'u-vend',
+    nombre: 'Valeria Vendedora',
+    correo: 'vendedor@nina.pe',
+    rol: Rol.vendedor,
+  ),
+  Usuario(
+    uid: 'u-alm',
+    nombre: 'Andrés Almacenero',
+    correo: 'almacenero@nina.pe',
+    rol: Rol.almacenero,
+  ),
+  Usuario(
+    uid: 'u-sup',
+    nombre: 'Sofía Supervisora',
+    correo: 'supervisor@nina.pe',
+    rol: Rol.supervisor,
+  ),
+  Usuario(
+    uid: 'u-ger',
+    nombre: 'Gustavo Gerente',
+    correo: 'gerente@nina.pe',
+    rol: Rol.gerente,
+  ),
 ];
 
 /// Emite el valor actual y luego cada vez que [cambios] notifica.
@@ -23,7 +43,8 @@ Stream<T> _observar<T>(Stream<void> cambios, T Function() leer) =>
       c.onCancel = sub.cancel;
     });
 
-Future<void> _latencia() => Future<void>.delayed(const Duration(milliseconds: 350));
+Future<void> _latencia() =>
+    Future<void>.delayed(const Duration(milliseconds: 350));
 
 class DemoAuthRepository implements AuthRepository {
   final _cambios = StreamController<void>.broadcast();
@@ -73,9 +94,9 @@ class DemoNinaRepository implements NinaRepository {
 
   @override
   Stream<List<Pedido>> pedidos() => _observar(_cambios.stream, () {
-        return _pedidos.values.toList()
-          ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
-      });
+    return _pedidos.values.toList()
+      ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
+  });
 
   @override
   Stream<List<Pedido>> pedidosPorEstado(List<EstadoPedido> estados) =>
@@ -89,14 +110,16 @@ class DemoNinaRepository implements NinaRepository {
       _observar(_cambios.stream, () => _pedidos[pedidoId]);
 
   @override
-  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) =>
-      _observar(_cambios.stream,
-          () => _items.values.where((i) => i.pedidoId == pedidoId).toList());
+  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => _observar(
+    _cambios.stream,
+    () => _items.values.where((i) => i.pedidoId == pedidoId).toList(),
+  );
 
   @override
   Future<List<Producto>> productos() async {
     await _latencia();
-    return _productos.values.toList()..sort((a, b) => a.nombre.compareTo(b.nombre));
+    return _productos.values.toList()
+      ..sort((a, b) => a.nombre.compareTo(b.nombre));
   }
 
   @override
@@ -112,7 +135,9 @@ class DemoNinaRepository implements NinaRepository {
     for (final l in pedido.lineas) {
       final p = _productos[l.producto.id]!;
       if (p.stock < l.cantidad) {
-        throw NinaException('Stock insuficiente de ${p.nombre} (disponible: ${p.stock}).');
+        throw NinaException(
+          'Stock insuficiente de ${p.nombre} (disponible: ${p.stock}).',
+        );
       }
     }
     final id = _crearPedido(
@@ -137,7 +162,9 @@ class DemoNinaRepository implements NinaRepository {
     final p = _pedidos[pedidoId];
     if (p == null) throw const NinaException('El pedido no existe.');
     if (p.estado != EstadoPedido.pendiente) {
-      throw const NinaException('Este pedido ya fue tomado por otro almacenero.');
+      throw const NinaException(
+        'Este pedido ya fue tomado por otro almacenero.',
+      );
     }
     _pedidos[pedidoId] = p.copyWith(
       estado: EstadoPedido.enPreparacion,
@@ -164,14 +191,21 @@ class DemoNinaRepository implements NinaRepository {
     }
     _verificarResponsable(p, almacenero);
     final error = Validaciones.confirmacionRecoleccion(
-        item: item, codigoLeido: codigoLeido, cantidad: cantidad);
+      item: item,
+      codigoLeido: codigoLeido,
+      cantidad: cantidad,
+    );
     if (error != null) throw NinaException(error);
     final prod = _productos[item.productoId]!;
     if (prod.stock < cantidad) {
-      throw NinaException('Stock insuficiente de ${prod.nombre} '
-          '(sistema: ${prod.stock}). Registra una incidencia.');
+      throw NinaException(
+        'Stock insuficiente de ${prod.nombre} '
+        '(sistema: ${prod.stock}). Registra una incidencia.',
+      );
     }
-    _items[itemId] = item.copyWith(cantidadRecolectada: item.cantidadRecolectada + cantidad);
+    _items[itemId] = item.copyWith(
+      cantidadRecolectada: item.cantidadRecolectada + cantidad,
+    );
     _productos[prod.id] = prod.copyWith(stock: prod.stock - cantidad);
     _notificar();
   }
@@ -183,16 +217,21 @@ class DemoNinaRepository implements NinaRepository {
     if (p == null) throw const NinaException('El pedido no existe.');
     _verificarResponsable(p, almacenero);
     final error = Validaciones.finalizarPreparacion(
-        _items.values.where((i) => i.pedidoId == pedidoId).toList());
+      _items.values.where((i) => i.pedidoId == pedidoId).toList(),
+    );
     if (error != null) throw NinaException(error);
-    _pedidos[pedidoId] =
-        p.copyWith(estado: EstadoPedido.preparado, fechaFinPicking: DateTime.now());
+    _pedidos[pedidoId] = p.copyWith(
+      estado: EstadoPedido.preparado,
+      fechaFinPicking: DateTime.now(),
+    );
     _notificar();
   }
 
   void _verificarResponsable(Pedido p, Usuario u) {
     if (p.estado != EstadoPedido.enPreparacion) {
-      throw NinaException('El pedido está "${p.estado.etiqueta}" y ya no puede modificarse.');
+      throw NinaException(
+        'El pedido está "${p.estado.etiqueta}" y ya no puede modificarse.',
+      );
     }
     if (p.almaceneroId != u.uid) {
       throw const NinaException('Este pedido está asignado a otro almacenero.');
@@ -202,10 +241,48 @@ class DemoNinaRepository implements NinaRepository {
   @override
   Future<void> registrarIncidencia(Incidencia incidencia) async {
     await _latencia();
-    incidencias.add(incidencia);
+    incidencias.add(
+      Incidencia.fromMap(
+        incidencia.id.isEmpty
+            ? nuevoIdOperacion(incidencia.reportadoPorId)
+            : incidencia.id,
+        {...incidencia.toMap(), 'fecha': incidencia.fecha},
+      ),
+    );
     _notificar();
   }
 
+  @override
+  Stream<List<Incidencia>> observarIncidencias() =>
+      _observar(_cambios.stream, () => incidencias.reversed.toList());
+  @override
+  Future<void> avanzarPedido(String id, EstadoPedido origen, Usuario u) async {
+    final nuevo = siguientePedido(origen, u);
+    final p = _pedidos[id];
+    if (p == null || p.estado != origen) throw StateError('El pedido cambió.');
+    if (origen == EstadoPedido.preparado) {
+      verificarCantidades(
+        _items.values.where((i) => i.pedidoId == id).toList(),
+      );
+    }
+    _pedidos[id] = p.copyWith(estado: nuevo);
+    _notificar();
+  }
+
+  @override
+  Future<void> avanzarIncidencia(Incidencia i, Usuario u) async {
+    final nuevo = siguienteIncidencia(i.estado, u);
+    final n = incidencias.indexWhere(
+      (v) => v.id == i.id && v.estado == i.estado,
+    );
+    if (n < 0) throw StateError('La incidencia cambió.');
+    incidencias[n] = Incidencia.fromMap(i.id, {
+      ...i.toMap(),
+      'estado': nuevo,
+      'fecha': i.fecha,
+    });
+    _notificar();
+  }
   // ---------------- Datos de prueba ----------------
 
   String _crearPedido({
@@ -263,26 +340,148 @@ class DemoNinaRepository implements NinaRepository {
 
   void _sembrar() {
     const ubic = [
-      Ubicacion(id: 'U254-A1', puesto: '254', zona: 'A', estante: '1', nivel: '1'),
-      Ubicacion(id: 'U254-A2', puesto: '254', zona: 'A', estante: '2', nivel: '3'),
-      Ubicacion(id: 'U254-B1', puesto: '254', zona: 'B', estante: '1', nivel: '2'),
-      Ubicacion(id: 'U260-A1', puesto: '260', zona: 'A', estante: '1', nivel: '1'),
-      Ubicacion(id: 'U260-B3', puesto: '260', zona: 'B', estante: '3', nivel: '2'),
-      Ubicacion(id: 'U261-A1', puesto: '261', zona: 'A', estante: '1', nivel: '4'),
-      Ubicacion(id: 'U261-C2', puesto: '261', zona: 'C', estante: '2', nivel: '1'),
+      Ubicacion(
+        id: 'U254-A1',
+        puesto: '254',
+        zona: 'A',
+        estante: '1',
+        nivel: '1',
+      ),
+      Ubicacion(
+        id: 'U254-A2',
+        puesto: '254',
+        zona: 'A',
+        estante: '2',
+        nivel: '3',
+      ),
+      Ubicacion(
+        id: 'U254-B1',
+        puesto: '254',
+        zona: 'B',
+        estante: '1',
+        nivel: '2',
+      ),
+      Ubicacion(
+        id: 'U260-A1',
+        puesto: '260',
+        zona: 'A',
+        estante: '1',
+        nivel: '1',
+      ),
+      Ubicacion(
+        id: 'U260-B3',
+        puesto: '260',
+        zona: 'B',
+        estante: '3',
+        nivel: '2',
+      ),
+      Ubicacion(
+        id: 'U261-A1',
+        puesto: '261',
+        zona: 'A',
+        estante: '1',
+        nivel: '4',
+      ),
+      Ubicacion(
+        id: 'U261-C2',
+        puesto: '261',
+        zona: 'C',
+        estante: '2',
+        nivel: '1',
+      ),
     ];
     for (final u in ubic) {
       _ubicaciones[u.id] = u;
     }
     const prods = [
-      Producto(id: 'P001', codigo: 'NIN-001', nombre: 'Arroz extra 5 kg', categoria: 'Abarrotes', precio: 22.50, stock: 40, stockMinimo: 10, ubicacionId: 'U254-A1', unidad: 'bolsa'),
-      Producto(id: 'P002', codigo: 'NIN-002', nombre: 'Azúcar rubia 1 kg', categoria: 'Abarrotes', precio: 4.20, stock: 80, stockMinimo: 20, ubicacionId: 'U254-A2', unidad: 'bolsa'),
-      Producto(id: 'P003', codigo: 'NIN-003', nombre: 'Aceite vegetal 1 L', categoria: 'Abarrotes', precio: 9.90, stock: 35, stockMinimo: 12, ubicacionId: 'U254-B1', unidad: 'botella'),
-      Producto(id: 'P004', codigo: 'NIN-004', nombre: 'Leche evaporada x6', categoria: 'Lácteos', precio: 23.40, stock: 18, stockMinimo: 8, ubicacionId: 'U260-A1', unidad: 'pack'),
-      Producto(id: 'P005', codigo: 'NIN-005', nombre: 'Fideo spaghetti 500 g', categoria: 'Abarrotes', precio: 3.50, stock: 6, stockMinimo: 15, ubicacionId: 'U260-B3', unidad: 'paquete'),
-      Producto(id: 'P006', codigo: 'NIN-006', nombre: 'Detergente 2 kg', categoria: 'Limpieza', precio: 18.90, stock: 25, stockMinimo: 5, ubicacionId: 'U261-A1', unidad: 'bolsa'),
-      Producto(id: 'P007', codigo: 'NIN-007', nombre: 'Lejía 1 L', categoria: 'Limpieza', precio: 3.80, stock: 50, stockMinimo: 10, ubicacionId: 'U261-C2', unidad: 'botella'),
-      Producto(id: 'P008', codigo: 'NIN-008', nombre: 'Atún en lata 170 g', categoria: 'Conservas', precio: 6.20, stock: 60, stockMinimo: 20, ubicacionId: 'U260-A1', unidad: 'lata'),
+      Producto(
+        id: 'P001',
+        codigo: 'NIN-001',
+        nombre: 'Arroz extra 5 kg',
+        categoria: 'Abarrotes',
+        precio: 22.50,
+        stock: 40,
+        stockMinimo: 10,
+        ubicacionId: 'U254-A1',
+        unidad: 'bolsa',
+      ),
+      Producto(
+        id: 'P002',
+        codigo: 'NIN-002',
+        nombre: 'Azúcar rubia 1 kg',
+        categoria: 'Abarrotes',
+        precio: 4.20,
+        stock: 80,
+        stockMinimo: 20,
+        ubicacionId: 'U254-A2',
+        unidad: 'bolsa',
+      ),
+      Producto(
+        id: 'P003',
+        codigo: 'NIN-003',
+        nombre: 'Aceite vegetal 1 L',
+        categoria: 'Abarrotes',
+        precio: 9.90,
+        stock: 35,
+        stockMinimo: 12,
+        ubicacionId: 'U254-B1',
+        unidad: 'botella',
+      ),
+      Producto(
+        id: 'P004',
+        codigo: 'NIN-004',
+        nombre: 'Leche evaporada x6',
+        categoria: 'Lácteos',
+        precio: 23.40,
+        stock: 18,
+        stockMinimo: 8,
+        ubicacionId: 'U260-A1',
+        unidad: 'pack',
+      ),
+      Producto(
+        id: 'P005',
+        codigo: 'NIN-005',
+        nombre: 'Fideo spaghetti 500 g',
+        categoria: 'Abarrotes',
+        precio: 3.50,
+        stock: 6,
+        stockMinimo: 15,
+        ubicacionId: 'U260-B3',
+        unidad: 'paquete',
+      ),
+      Producto(
+        id: 'P006',
+        codigo: 'NIN-006',
+        nombre: 'Detergente 2 kg',
+        categoria: 'Limpieza',
+        precio: 18.90,
+        stock: 25,
+        stockMinimo: 5,
+        ubicacionId: 'U261-A1',
+        unidad: 'bolsa',
+      ),
+      Producto(
+        id: 'P007',
+        codigo: 'NIN-007',
+        nombre: 'Lejía 1 L',
+        categoria: 'Limpieza',
+        precio: 3.80,
+        stock: 50,
+        stockMinimo: 10,
+        ubicacionId: 'U261-C2',
+        unidad: 'botella',
+      ),
+      Producto(
+        id: 'P008',
+        codigo: 'NIN-008',
+        nombre: 'Atún en lata 170 g',
+        categoria: 'Conservas',
+        precio: 6.20,
+        stock: 60,
+        stockMinimo: 20,
+        ubicacionId: 'U260-A1',
+        unidad: 'lata',
+      ),
     ];
     for (final p in prods) {
       _productos[p.id] = p;
@@ -292,36 +491,77 @@ class DemoNinaRepository implements NinaRepository {
     final alm = usuariosDemo[1];
     final ahora = DateTime.now();
     _crearPedido(
-      cliente: 'Bodega Don Lucho', canal: CanalVenta.whatsapp,
-      prioridad: Prioridad.alta, horaRecojo: ahora.add(const Duration(hours: 1)),
-      vendedor: vend, lineas: [('P001', 3), ('P003', 4), ('P005', 5)],
+      cliente: 'Bodega Don Lucho',
+      canal: CanalVenta.whatsapp,
+      prioridad: Prioridad.alta,
+      horaRecojo: ahora.add(const Duration(hours: 1)),
+      vendedor: vend,
+      lineas: [('P001', 3), ('P003', 4), ('P005', 5)],
       creado: ahora.subtract(const Duration(minutes: 40)),
     );
     _crearPedido(
-      cliente: 'Minimarket Rosita', canal: CanalVenta.presencial,
-      prioridad: Prioridad.media, horaRecojo: ahora.add(const Duration(hours: 3)),
-      vendedor: vend, lineas: [('P002', 10), ('P007', 6)],
+      cliente: 'Minimarket Rosita',
+      canal: CanalVenta.presencial,
+      prioridad: Prioridad.media,
+      horaRecojo: ahora.add(const Duration(hours: 3)),
+      vendedor: vend,
+      lineas: [('P002', 10), ('P007', 6)],
       creado: ahora.subtract(const Duration(minutes: 25)),
     );
     _crearPedido(
-      cliente: 'Restaurante El Sabor', canal: CanalVenta.telefono,
-      prioridad: Prioridad.baja, horaRecojo: ahora.add(const Duration(hours: 5)),
-      vendedor: vend, lineas: [('P008', 12), ('P004', 2)],
+      cliente: 'Restaurante El Sabor',
+      canal: CanalVenta.telefono,
+      prioridad: Prioridad.baja,
+      horaRecojo: ahora.add(const Duration(hours: 5)),
+      vendedor: vend,
+      lineas: [('P008', 12), ('P004', 2)],
       creado: ahora.subtract(const Duration(minutes: 10)),
     );
     _crearPedido(
-      cliente: 'Comercial Huamán', canal: CanalVenta.redesSociales,
-      prioridad: Prioridad.alta, horaRecojo: ahora.add(const Duration(minutes: 45)),
-      vendedor: vend, lineas: [('P006', 2), ('P002', 4)],
-      estado: EstadoPedido.enPreparacion, almacenero: alm,
+      cliente: 'Comercial Huamán',
+      canal: CanalVenta.redesSociales,
+      prioridad: Prioridad.alta,
+      horaRecojo: ahora.add(const Duration(minutes: 45)),
+      vendedor: vend,
+      lineas: [('P006', 2), ('P002', 4)],
+      estado: EstadoPedido.enPreparacion,
+      almacenero: alm,
       creado: ahora.subtract(const Duration(hours: 1)),
     );
     _crearPedido(
-      cliente: 'Bodega La Esquina', canal: CanalVenta.presencial,
-      prioridad: Prioridad.media, horaRecojo: ahora.subtract(const Duration(hours: 1)),
-      vendedor: vend, lineas: [('P001', 1), ('P008', 6)],
-      estado: EstadoPedido.despachado, almacenero: alm, recolectado: true,
+      cliente: 'Bodega La Esquina',
+      canal: CanalVenta.presencial,
+      prioridad: Prioridad.media,
+      horaRecojo: ahora.subtract(const Duration(hours: 1)),
+      vendedor: vend,
+      lineas: [('P001', 1), ('P008', 6)],
+      estado: EstadoPedido.despachado,
+      almacenero: alm,
+      recolectado: true,
       creado: ahora.subtract(const Duration(hours: 3)),
+    );
+    final listo = _crearPedido(
+      cliente: 'Comercial Santa Rosa',
+      canal: CanalVenta.whatsapp,
+      prioridad: Prioridad.media,
+      horaRecojo: ahora,
+      vendedor: vend,
+      lineas: [('P001', 2)],
+      estado: EstadoPedido.preparado,
+      almacenero: alm,
+      recolectado: true,
+      creado: ahora.subtract(const Duration(hours: 2)),
+    );
+    incidencias.add(
+      Incidencia(
+        id: 'INC-001',
+        pedidoId: listo,
+        tipo: TipoIncidencia.danado,
+        descripcion: 'Empaque dañado durante la preparación.',
+        reportadoPorId: alm.uid,
+        reportadoPorNombre: alm.nombre,
+        fecha: ahora,
+      ),
     );
   }
 }

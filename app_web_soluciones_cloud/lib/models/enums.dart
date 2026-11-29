@@ -35,7 +35,11 @@ enum EstadoPedido {
 
   static EstadoPedido desde(String? valor) {
     for (final e in EstadoPedido.values) {
-      if (e.valor == valor) return e;
+      if (e.valor == valor ||
+          e.etiqueta.toLowerCase() == valor?.toLowerCase() ||
+          (e == EstadoPedido.preparado && valor?.toLowerCase() == 'armado')) {
+        return e;
+      }
     }
     return EstadoPedido.pendiente;
   }
