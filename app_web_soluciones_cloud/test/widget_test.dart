@@ -1,7 +1,26 @@
 import 'package:app_web_soluciones_cloud/app.dart';
 import 'package:app_web_soluciones_cloud/data/demo_repositorios.dart';
+import 'package:app_web_soluciones_cloud/features/ventas/pedido_detalle_screen.dart';
+import 'package:app_web_soluciones_cloud/models/modelos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:app_web_soluciones_cloud/data/repositorios.dart';
+
+class _PedidoSinDatos extends DemoNinaRepository {
+  @override
+  Stream<Pedido?> pedido(String pedidoId) => Stream.value(
+    Pedido.fromMap(pedidoId, {
+      'cliente': 'Restaurante de prueba',
+      'creadoEn': DateTime(2026, 11, 25, 8, 45),
+      'horaRecojo': '12:00',
+      'total': 0,
+    }),
+  );
+
+  @override
+  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => Stream.value([]);
+}
 
 Future<void> _login(WidgetTester tester, String correo) async {
   await tester.enterText(find.byKey(const Key('login_correo')), correo);
@@ -12,6 +31,26 @@ Future<void> _login(WidgetTester tester, String correo) async {
 
 void main() {
   setUp(() {});
+
+  testWidgets('Detalle distingue datos ausentes de un importe de cero', (tester) async {
+    tester.view.physicalSize = const Size(380, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      Provider<NinaRepository>.value(
+        value: _PedidoSinDatos(),
+        child: const MaterialApp(home: PedidoDetalleScreen(pedidoId: 'NP-TEST')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('25/11/2026 08:45'), findsOneWidget);
+    expect(find.text('No registrado'), findsOneWidget);
+    expect(find.text('Este pedido no tiene productos registrados'), findsOneWidget);
+    expect(find.text('Importe no registrado'), findsOneWidget);
+    expect(find.text('S/ 0.00'), findsNothing);
+  });
 
   testWidgets('Login incorrecto muestra error', (tester) async {
     await tester.pumpWidget(NinaApp(auth: DemoAuthRepository(), repo: DemoNinaRepository()));

@@ -87,8 +87,13 @@ class Ubicacion {
   final String estante;
   final String nivel;
 
+  String get nombreZona => zona.trim().replaceFirst(
+    RegExp(r'^zona\s+', caseSensitive: false),
+    '',
+  );
+
   String get descripcion =>
-      'Puesto $puesto · Zona $zona · Estante $estante · Nivel $nivel';
+      'Puesto $puesto · Zona $nombreZona · Estante $estante · Nivel $nivel';
 
   /// Clave para ordenar la ruta de picking (puesto → zona → estante → nivel).
   String get claveRuta =>

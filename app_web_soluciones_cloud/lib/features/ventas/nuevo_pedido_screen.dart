@@ -383,7 +383,9 @@ class _SelectorProductoState extends State<_SelectorProducto> {
                     return ListTile(
                       enabled: !sinStock,
                       title: Text(p.nombre),
-                      subtitle: Text('${p.codigo} · ${p.categoria}'),
+                      subtitle: Text(p.categoria.trim().isEmpty
+                          ? p.codigo
+                          : '${p.codigo} · ${p.categoria.trim()}'),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.end,

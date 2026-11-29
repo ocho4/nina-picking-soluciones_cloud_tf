@@ -242,7 +242,7 @@ class _Resumen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final montos = pedidos.map((p) => p.total).whereType<double>();
+    final montos = pedidos.map((p) => p.total).whereType<double>().where((m) => m != 0);
     final total = montos.isEmpty ? null : montos.fold<double>(0, (s, p) => s + p);
     final pendientes = pedidos.where((p) => p.estado == EstadoPedido.pendiente).length;
     Widget dato(String t, String v) => Expanded(
@@ -257,7 +257,7 @@ class _Resumen extends StatelessWidget {
         child: Row(children: [
           dato('Pedidos', '${pedidos.length}'),
           dato('Pendientes', '$pendientes'),
-          dato('Monto registrado', Formato.importe(total)),
+          dato('Monto registrado', total == null ? '—' : Formato.soles(total)),
         ]),
       ),
     );
@@ -301,8 +301,9 @@ class _TarjetaPedido extends StatelessWidget {
                 Expanded(child: _info(Icons.person_outline, p.almaceneroNombre!))
               else
                 const Spacer(),
-              Text(Formato.importe(p.total),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              if (p.total != null && p.total != 0)
+                Text(Formato.soles(p.total!),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             ]),
           ]),
         ),

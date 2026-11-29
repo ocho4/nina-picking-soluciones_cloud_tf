@@ -168,12 +168,14 @@ class _IncidenciasState extends State<Incidencias> {
                 children: [
                   ListTile(
                     title: Text(i.descripcion),
-                    subtitle: Text(i.reportadoPorNombre),
+                    subtitle: i.reportadoPorNombre.trim().isEmpty
+                        ? null
+                        : Text(i.reportadoPorNombre),
                   ),
                   if (i.pedidoId.isNotEmpty)
                     TextButton(
                       onPressed: () => abrirPedido(c, i.pedidoId),
-                      child: Text('Ver pedido ${i.pedidoId}'),
+                      child: const Text('Ver pedido asociado'),
                     ),
                   if (u.rol == Rol.supervisor &&
                       ['abierta', 'en_revision'].contains(i.estado))

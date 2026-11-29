@@ -28,6 +28,7 @@ class PedidoDetalleScreen extends StatelessWidget {
           if (p == null) {
             return const VistaMensaje(icono: Icons.search_off, titulo: 'El pedido no existe');
           }
+          final vendedor = p.vendedorNombre.trim();
           return AnchoMaximo(
             ancho: 760,
             child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -46,7 +47,8 @@ class PedidoDetalleScreen extends StatelessWidget {
                     _Linea('Canal', p.canal.etiqueta),
                     _Linea('Prioridad', p.prioridad.etiqueta),
                     _Linea('Hora de recojo', Formato.recojo(p.horaRecojo)),
-                    _Linea('Registrado', '${Formato.fechaHora(p.fechaCreacion)} por ${p.vendedorNombre}'),
+                    _Linea('Registrado', Formato.fechaHora(p.fechaCreacion)),
+                    _Linea('Vendedor', vendedor.isEmpty ? 'No registrado' : vendedor),
                     if (p.almaceneroNombre != null) _Linea('Almacenero', p.almaceneroNombre!),
                     if ((p.observaciones ?? '').isNotEmpty) _Linea('Observaciones', p.observaciones!),
                     const Divider(height: 24),
@@ -62,31 +64,79 @@ class PedidoDetalleScreen extends StatelessWidget {
                 builder: (context, s) {
                   if (s.hasError) return VistaMensaje.error(s.error!);
                   if (!s.hasData) return const Cargando();
-                  return Card(
-                    child: Column(children: [
-                      for (final i in s.data!)
-                        ListTile(
-                          title: Text(i.nombreProducto),
-                          subtitle: Text('${i.codigoProducto} · ${Formato.importe(i.precioUnitario)}'
-                              '\nRecolectado: ${i.cantidadRecolectada}/${i.cantidadSolicitada}'),
-                          isThreeLine: true,
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text('x${i.cantidadSolicitada}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold)),
-                              Text(Formato.importe(i.subtotal)),
-                            ],
-                          ),
+                  final items = s.requireData;
+                  // Builds anteriores grababan cero aun sin precios unitarios.
+                  final total =
+                      p.total == 0 &&
+                          (items.isEmpty ||
+                              items.any((i) => i.precioUnitario == null))
+                      ? null
+                      : p.total;
+                  return Column(
+                    children: [
+                      Card(
+                        child: Column(
+                          children: [
+                            if (items.isEmpty)
+                              const ListTile(
+                                leading: Icon(Icons.shopping_cart_outlined),
+                                title: Text(
+                                  'Este pedido no tiene productos registrados',
+                                ),
+                              ),
+                            for (final i in items)
+                              ListTile(
+                                title: Text(i.nombreProducto),
+                                subtitle: Text(
+                                  [
+                                    if (i.codigoProducto.isNotEmpty)
+                                      i.codigoProducto,
+                                    if (i.precioUnitario != null)
+                                      '${Formato.soles(i.precioUnitario!)} c/u',
+                                    'Recolectado: ${i.cantidadRecolectada}/${i.cantidadSolicitada}',
+                                  ].join('\n'),
+                                ),
+                                isThreeLine: true,
+                                trailing: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      'x${i.cantidadSolicitada}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if (i.subtotal != null)
+                                      Text(Formato.soles(i.subtotal!)),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
-                      const Divider(height: 1),
-                      ListTile(
-                        title: const Text('Total', style: TextStyle(fontWeight: FontWeight.bold)),
-                        trailing: Text(Formato.importe(p.total),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       ),
-                    ]),
+                      const SizedBox(height: 8),
+                      Card(
+                        child: ListTile(
+                          title: const Text(
+                            'Total',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: total == null
+                              ? const Text('Importe no registrado')
+                              : null,
+                          trailing: total == null
+                              ? null
+                              : Text(
+                                  Formato.soles(total),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -133,7 +183,7 @@ class _LineaEstados extends StatelessWidget {
           texto: 'Pedido rechazado en validación', color: NinaColores.error, icono: Icons.cancel);
     }
     final idx = _flujo.indexOf(actual);
-    return Row(children: [
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (var i = 0; i < _flujo.length; i++) ...[
         Expanded(
           child: Column(children: [

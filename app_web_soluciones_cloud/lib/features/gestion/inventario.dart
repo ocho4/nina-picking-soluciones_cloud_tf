@@ -17,6 +17,7 @@ class _InventarioState extends State<Inventario> {
   String busqueda = '';
   bool bajo = false;
   bool porUbicacion = false;
+  String? categoria;
 
   Future<(List<Producto>, Map<String, Ubicacion>)> cargar() {
     final repo = context.read<NinaRepository>();
@@ -35,10 +36,21 @@ class _InventarioState extends State<Inventario> {
       }
       if (!snap.hasData) return const Cargando();
       final (productos, ubicaciones) = snap.requireData;
+      final categorias =
+          productos
+              .map((p) => p.categoria.trim())
+              .where((c) => c.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+      final categoriaActiva = categorias.contains(categoria) ? categoria : null;
+      final filtrando = bajo || busqueda.isNotEmpty || categoriaActiva != null;
       final visibles = productos
           .where(
             (p) =>
                 (!bajo || p.stockBajo) &&
+                (categoriaActiva == null ||
+                    p.categoria.trim() == categoriaActiva) &&
                 '${p.nombre} ${p.codigo} ${p.ubicacionId}'
                     .toLowerCase()
                     .contains(busqueda),
@@ -49,7 +61,13 @@ class _InventarioState extends State<Inventario> {
           p.stockBajo ? Icons.warning_amber : Icons.inventory_2_outlined,
         ),
         title: Text(p.nombre),
-        subtitle: Text('${p.codigo} · ${p.ubicacionId}'),
+        subtitle: Text(
+          [
+            p.codigo,
+            p.categoria.trim(),
+            p.ubicacionId,
+          ].where((dato) => dato.isNotEmpty).join(' · '),
+        ),
         trailing: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -100,19 +118,26 @@ class _InventarioState extends State<Inventario> {
               onChanged: (v) =>
                   setState(() => busqueda = v.trim().toLowerCase()),
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilterChip(
-                label: const Text('Stock bajo'),
-                selected: bajo,
-                onSelected: (v) => setState(() => bajo = v),
-              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilterChip(
+                  label: const Text('Stock bajo'),
+                  selected: bajo,
+                  onSelected: (v) => setState(() => bajo = v),
+                ),
+                for (final c in categorias)
+                  FilterChip(
+                    label: Text(c),
+                    selected: c == categoriaActiva,
+                    onSelected: (v) => setState(() => categoria = v ? c : null),
+                  ),
+              ],
             ),
             if (!porUbicacion) ...visibles.map(fila),
             if (porUbicacion)
               for (final id in ids)
-                if ((!bajo && busqueda.isEmpty) ||
-                    visibles.any((p) => p.ubicacionId == id))
+                if (!filtrando || visibles.any((p) => p.ubicacionId == id))
                   Card(
                     child: ExpansionTile(
                       title: Text(id.isEmpty ? 'Sin ubicación' : id),
@@ -129,8 +154,7 @@ class _InventarioState extends State<Inventario> {
                       ],
                     ),
                   ),
-            if (visibles.isEmpty &&
-                (!porUbicacion || bajo || busqueda.isNotEmpty))
+            if (visibles.isEmpty && (!porUbicacion || filtrando))
               const ListTile(title: Text('Sin productos que coincidan')),
           ],
         ),

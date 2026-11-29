@@ -184,7 +184,7 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
             const SizedBox(height: 4),
             Text('$completos de ${items.length} productos · $recolectadas/$totalUnidades unidades',
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
-            if (esResponsable) ...[
+            if (esResponsable && items.isNotEmpty) ...[
               const SizedBox(height: 10),
               TextField(
                 key: const Key('campo_codigo_picking'),
@@ -203,7 +203,7 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
                 ),
                 onSubmitted: (_) => _buscarCodigo(items, ub),
               ),
-            ] else if (p.estado == EstadoPedido.enPreparacion)
+            ] else if (!esResponsable && p.estado == EstadoPedido.enPreparacion)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text('Vista de consulta: solo el almacenero asignado puede confirmar productos.',
@@ -214,22 +214,27 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
       ),
       Expanded(
         child: AnchoMaximo(
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: ruta.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (_, i) {
-              final item = ruta[i];
-              return _TarjetaItem(
-                paso: i + 1,
-                item: item,
-                ubicacion: ub[item.ubicacionId],
-                habilitado: esResponsable,
-                onConfirmar: () => _confirmar(item, ub[item.ubicacionId]),
-                onIncidencia: () => _incidencia(p, items, item),
-              );
-            },
-          ),
+          child: ruta.isEmpty
+              ? const VistaMensaje(
+                  icono: Icons.shopping_cart_outlined,
+                  titulo: 'Este pedido no tiene productos registrados',
+                )
+              : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                itemCount: ruta.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (_, i) {
+                  final item = ruta[i];
+                  return _TarjetaItem(
+                    paso: i + 1,
+                    item: item,
+                    ubicacion: ub[item.ubicacionId],
+                    habilitado: esResponsable,
+                    onConfirmar: () => _confirmar(item, ub[item.ubicacionId]),
+                    onIncidencia: () => _incidencia(p, items, item),
+                  );
+                },
+              ),
         ),
       ),
       if (esResponsable)
@@ -252,7 +257,9 @@ class _PickingDetalleScreenState extends State<PickingDetalleScreen> {
                   child: FilledButton.icon(
                     key: const Key('boton_finalizar_picking'),
                     style: FilledButton.styleFrom(backgroundColor: NinaColores.exito),
-                    onPressed: _finalizando || completos < items.length ? null : () => _finalizar(p, items),
+                    onPressed: _finalizando || items.isEmpty || completos < items.length
+                        ? null
+                        : () => _finalizar(p, items),
                     icon: _finalizando
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.task_alt),
@@ -369,7 +376,7 @@ class _BloqueUbicacion extends StatelessWidget {
     return Row(children: [
       celda('Puesto', u!.puesto),
       const SizedBox(width: 6),
-      celda('Zona', u!.zona),
+      celda('Zona', u!.nombreZona),
       const SizedBox(width: 6),
       celda('Estante', u!.estante),
       const SizedBox(width: 6),
