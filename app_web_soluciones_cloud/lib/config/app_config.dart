@@ -16,14 +16,9 @@ class AppConfig {
   static const bool usarFirebase =
       bool.fromEnvironment('USAR_FIREBASE', defaultValue: false);
 
-  /// `true`  = las operaciones críticas (registrar pedido, tomar pedido,
-  ///           confirmar recolección, finalizar preparación) se ejecutan en
-  ///           Cloud Functions (backend de Favio). Es lo recomendado, porque
-  ///           las Security Rules no deben permitir modificar el stock desde
-  ///           la app.
-  /// `false` = la app ejecuta esas operaciones con transacciones de Firestore
-  ///           directamente (solo para desarrollo, si las funciones aún no
-  ///           están desplegadas y las reglas lo permiten).
+  /// La entrega usa el valor por defecto (`false`): las operaciones corren
+  /// con transacciones de Firestore y se rigen por `firestore.rules`.
+  /// `true` activa la integración experimental con funciones.
   static const bool usarCloudFunctions =
       bool.fromEnvironment('USAR_FUNCIONES', defaultValue: false);
 
