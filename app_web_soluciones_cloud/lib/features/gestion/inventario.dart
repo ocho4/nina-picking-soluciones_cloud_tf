@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/formato.dart';
 import '../../core/widgets.dart';
 import '../../data/repositorios.dart';
 import '../../models/modelos.dart';
@@ -49,7 +50,20 @@ class _InventarioState extends State<Inventario> {
         ),
         title: Text(p.nombre),
         subtitle: Text('${p.codigo} · ${p.ubicacionId}'),
-        trailing: Text('${p.stock} ${p.unidad}'),
+        trailing: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              Formato.importe(p.precio),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text(
+              '${p.stock} ${p.unidad}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       );
       final ids = {
         ...ubicaciones.keys,
