@@ -18,8 +18,30 @@ DateTime? leerFecha(dynamic valor) {
 }
 
 int _entero(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
-double _decimal(dynamic v) =>
-    v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+double? _decimal(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v');
+
+DateTime _fechaPedido(Map<String, dynamic> m) =>
+    (leerFecha(m['fechaCreacion'] ?? m['creadoEn']) ??
+            DateTime.fromMillisecondsSinceEpoch(0))
+        .toLocal();
+
+DateTime _recojoPedido(Map<String, dynamic> m) {
+  final recojo = m['horaRecojo'];
+  final fechaCompleta = leerFecha(recojo);
+  if (fechaCompleta != null) return fechaCompleta.toLocal();
+  final dia = _fechaPedido(m);
+  final hora = recojo is String
+      ? RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$').firstMatch(recojo)
+      : null;
+  if (hora == null) return dia;
+  return DateTime(
+    dia.year,
+    dia.month,
+    dia.day,
+    int.parse(hora[1]!),
+    int.parse(hora[2]!),
+  );
+}
 
 class Usuario {
   const Usuario({
@@ -65,8 +87,11 @@ class Ubicacion {
   final String estante;
   final String nivel;
 
+  String get nombreZona =>
+      zona.trim().replaceFirst(RegExp(r'^zona\s+', caseSensitive: false), '');
+
   String get descripcion =>
-      'Puesto $puesto · Zona $zona · Estante $estante · Nivel $nivel';
+      'Puesto $puesto · Zona $nombreZona · Estante $estante · Nivel $nivel';
 
   /// Clave para ordenar la ruta de picking (puesto → zona → estante → nivel).
   String get claveRuta =>
@@ -105,13 +130,23 @@ class Producto {
   final String codigo;
   final String nombre;
   final String categoria;
-  final double precio;
+  final double? precio;
   final int stock;
   final int stockMinimo;
   final String ubicacionId;
   final String unidad;
 
   bool get stockBajo => stock <= stockMinimo;
+
+  Map<String, dynamic> toMap() => {
+    'nombre': nombre,
+    'codigo': codigo,
+    'categoria': categoria,
+    'precio': precio,
+    'stockMinimo': stockMinimo,
+    'ubicacionId': ubicacionId,
+    'unidad': unidad,
+  };
 
   factory Producto.fromMap(String id, Map<String, dynamic> m) => Producto(
     id: id,
@@ -136,6 +171,15 @@ class Producto {
     ubicacionId: ubicacionId,
     unidad: unidad,
   );
+}
+
+class MetricasDiarias {
+  const MetricasDiarias(this.fecha, this.armados, this.horas, this.conError);
+
+  final DateTime fecha;
+  final double? armados;
+  final double? horas;
+  final double? conError;
 }
 
 class Pedido {
@@ -172,8 +216,8 @@ class Pedido {
   final String vendedorNombre;
   final String? almaceneroId;
   final String? almaceneroNombre;
-  final double total;
-  final int cantidadItems;
+  final double? total;
+  final int? cantidadItems;
   final DateTime fechaCreacion;
   final DateTime? fechaInicioPicking;
   final DateTime? fechaFinPicking;
@@ -186,17 +230,21 @@ class Pedido {
     telefonoCliente: m['telefonoCliente'] as String?,
     canal: CanalVenta.desde(m['canal'] as String?),
     prioridad: Prioridad.desde(m['prioridad'] as String?),
-    horaRecojo: leerFecha(m['horaRecojo']) ?? DateTime.now(),
+    horaRecojo: _recojoPedido(m),
     estado: EstadoPedido.desde(m['estado'] as String?),
     vendedorId: '${(m['vendedorId'] ?? m['vendedorUid']) ?? ''}',
     vendedorNombre: '${m['vendedorNombre'] ?? ''}',
     almaceneroId: (m['almaceneroId'] ?? m['operarioUid']) as String?,
     almaceneroNombre: m['almaceneroNombre'] as String?,
     total: _decimal(m['total']),
-    cantidadItems: _entero(m['cantidadItems']),
-    fechaCreacion: leerFecha(m['fechaCreacion']) ?? DateTime.now(),
-    fechaInicioPicking: leerFecha(m['fechaInicioPicking']),
-    fechaFinPicking: leerFecha(m['fechaFinPicking']),
+    cantidadItems: m['cantidadItems'] == null
+        ? null
+        : _entero(m['cantidadItems']),
+    fechaCreacion: _fechaPedido(m),
+    fechaInicioPicking: leerFecha(
+      m['fechaInicioPicking'] ?? m['inicioPicking'],
+    ),
+    fechaFinPicking: leerFecha(m['fechaFinPicking'] ?? m['finPicking']),
     observaciones: m['observaciones'] as String?,
   );
 
@@ -255,23 +303,30 @@ class ItemPedido {
   final String nombreProducto;
   final int cantidadSolicitada;
   final int cantidadRecolectada;
-  final double precioUnitario;
+  final double? precioUnitario;
   final String ubicacionId;
 
   int get cantidadPendiente => cantidadSolicitada - cantidadRecolectada;
   bool get completo => cantidadRecolectada >= cantidadSolicitada;
-  double get subtotal => cantidadSolicitada * precioUnitario;
+  double? get subtotal =>
+      precioUnitario == null ? null : cantidadSolicitada * precioUnitario!;
 
-  factory ItemPedido.fromMap(String id, Map<String, dynamic> m) => ItemPedido(
+  factory ItemPedido.fromMap(
+    String id,
+    Map<String, dynamic> m, {
+    Producto? producto,
+  }) => ItemPedido(
     id: id,
     pedidoId: '${m['pedidoId'] ?? ''}',
     productoId: '${m['productoId'] ?? ''}',
-    codigoProducto: '${m['codigoProducto'] ?? ''}',
-    nombreProducto: '${m['nombreProducto'] ?? ''}',
+    codigoProducto: '${m['codigoProducto'] ?? producto?.codigo ?? ''}',
+    nombreProducto:
+        '${m['nombreProducto'] ?? producto?.nombre ?? m['productoId'] ?? ''}',
     cantidadSolicitada: _entero((m['cantidadSolicitada'] ?? m['cantidad'])),
     cantidadRecolectada: _entero(m['cantidadRecolectada']),
     precioUnitario: _decimal(m['precioUnitario']),
-    ubicacionId: '${m['ubicacionId'] ?? ''}',
+    ubicacionId:
+        '${m['ubicacionId'] ?? producto?.ubicacionId ?? m['ubicacionCodigo'] ?? ''}',
   );
 
   ItemPedido copyWith({int? cantidadRecolectada}) => ItemPedido(
@@ -347,7 +402,10 @@ class LineaPedido {
   final Producto producto;
   int cantidad;
 
-  double get subtotal => producto.precio * cantidad;
+  double? get subtotal {
+    final precio = producto.precio;
+    return precio == null ? null : precio * cantidad;
+  }
 }
 
 /// Datos que el vendedor ingresa para registrar un pedido.
@@ -370,7 +428,17 @@ class NuevoPedido {
   final List<LineaPedido> lineas;
   final String? observaciones;
 
-  double get total => lineas.fold(0, (s, l) => s + l.subtotal);
+  double? get total => calcularTotal(lineas);
+
+  static double? calcularTotal(Iterable<LineaPedido> lineas) {
+    var total = 0.0;
+    for (final linea in lineas) {
+      final subtotal = linea.subtotal;
+      if (subtotal == null) return null;
+      total += subtotal;
+    }
+    return total;
+  }
 
   Map<String, dynamic> toPayload() => {
     'cliente': cliente,

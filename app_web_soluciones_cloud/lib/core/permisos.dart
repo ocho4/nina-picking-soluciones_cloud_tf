@@ -8,7 +8,7 @@ class Permisos {
   static bool verVentas(Rol r) =>
       r == Rol.vendedor || r == Rol.supervisor || r == Rol.gerente;
 
-  static bool registrarPedido(Rol r) => r == Rol.vendedor || r == Rol.supervisor;
+  static bool registrarPedido(Rol r) => r == Rol.vendedor;
 
   static bool verPicking(Rol r) => r == Rol.almacenero || r == Rol.supervisor;
 

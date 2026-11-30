@@ -1,62 +1,36 @@
-# Contrato app ↔ backend (Nina Picking)
+# Contrato app ↔ Firestore (Nina Picking)
 
-Documento para Favio (backend). Resume **qué datos lee la app** y **qué Cloud Functions llama**.
-Los nombres están centralizados en `lib/config/app_config.dart` (`Colecciones` y `Funciones`):
-si el backend usa otros nombres, se cambian solo ahí.
+La entrega usa **Firebase Authentication y Cloud Firestore**. La app lee y escribe mediante el SDK de Firebase. Los permisos se aplican con `firestore.rules` y las operaciones que afectan varios documentos usan transacciones. El APK v5 se compiló con `USAR_FIREBASE=true`.
 
-## 1. Colecciones de Firestore
+## Colecciones
 
-| Colección | Campos que usa la app |
+| Ruta | Uso |
 |---|---|
-| `usuarios/{uid}` (uid = UID de Firebase Auth) | `nombre`, `correo`, `rol` (`vendedor` \| `almacenero` \| `supervisor` \| `gerente`), `activo` (bool) |
-| `ubicaciones/{id}` | `puesto` ("254", "260", "261"), `zona`, `estante`, `nivel` |
-| `productos/{id}` | `codigo` (p. ej. `NIN-001`), `nombre`, `categoria`, `precio`, `stock`, `stockMinimo`, `ubicacionId`, `unidad` |
-| `pedidos/{id}` | `codigo`, `cliente`, `telefonoCliente`, `canal`, `prioridad`, `horaRecojo` (Timestamp), `estado`, `vendedorId`, `vendedorNombre`, `almaceneroId`, `almaceneroNombre`, `total`, `cantidadItems`, `observaciones`, `fechaCreacion`, `fechaInicioPicking`, `fechaFinPicking` |
-| `items_pedido/{id}` | `pedidoId`, `productoId`, `codigoProducto`, `nombreProducto`, `cantidadSolicitada`, `cantidadRecolectada`, `precioUnitario`, `ubicacionId` |
-| `incidencias/{id}` | `pedidoId`, `productoId`, `nombreProducto`, `tipo`, `descripcion`, `estado` (`abierta`), `reportadoPorId`, `reportadoPorNombre`, `fecha` |
+| `usuarios/{uid}` | Perfil, rol y estado activo de la cuenta autenticada. |
+| `productos/{id}` | Código, nombre, categoría, precio, stock, umbral, ubicación y unidad del catálogo. |
+| `ubicaciones/{id}` | Puesto, zona, estante y nivel. |
+| `pedidos/{id}` | Venta, estado, vendedor (`vendedorUid`), almacenero asignado (`operarioUid`), total y fechas. |
+| `pedidos/{id}/items/{itemId}` | Producto, cantidades solicitadas y recolectadas, precio unitario y ubicación registrados en el pedido. |
+| `incidentes/{id}` | Motivo, pedido, producto opcional, estado, usuario que reportó y fecha. |
+| `metricas/{AAAA-MM-DD}` | Datos diarios de productividad y errores. |
 
-Valores de enumeraciones:
+El estado de un pedido sigue la secuencia **Pendiente → En preparación → Armado → Validado → Despachado**. Un pedido **Armado** también puede pasar a **Rechazado**.
 
-- `estado`: `pendiente` → `en_preparacion` → `preparado` → `validado` / `rechazado` → `despachado`
-- `prioridad`: `alta`, `media`, `baja`
-- `canal`: `presencial`, `whatsapp`, `telefono`, `redes_sociales`
-- `tipo` (incidencia): `faltante`, `danado`, `incorrecto`, `diferencia_stock`
+## Operaciones
 
-Consultas que hace la app (no requieren índices compuestos):
+- **Vendedor.** Registra el pedido y sus ítems en una transacción que consulta el precio y stock del catálogo. El registro del pedido conserva el precio del momento.
+- **Almacenero.** Toma el pedido, confirma las cantidades y lo marca como armado. La app confirma la recolección y descuenta el stock dentro de la misma transacción.
+- **Supervisor.** Valida, despacha o rechaza un pedido armado. El rechazo y su incidencia se guardan juntos. El pedido rechazado queda bloqueado para despacho y conserva el movimiento de stock ya realizado durante la recolección.
+- **Gerente.** Gestiona productos y ubicaciones. La edición de la ficha de un producto conserva su stock actual.
+- **Panel.** Calcula las ventas del día con los importes registrados. Lee `pedidosArmados`, `horasDespacho` y `pedidosConError` de `metricas` para calcular productividad y tasa de errores. Los documentos diarios aún requieren una fuente de datos. Mientras falten, la app muestra la medición pendiente y su meta.
+- **Escáner Android.** Lee el texto de un código de barras o QR y lo compara con el `codigo` del producto registrado en el ítem. El ingreso manual está disponible en la misma pantalla.
 
-- `pedidos` ordenado por `fechaCreacion` desc (límite 300)
-- `pedidos` where `estado` in [...]
-- `items_pedido` where `pedidoId` == X
+## Publicación y verificación
 
-## 2. Cloud Functions (callable, región `us-central1`)
+Antes de publicar `firestore.rules` en `grupo2ninaventas`, comparar el archivo con las reglas activas y conservar los cambios que haya hecho el equipo. Con una sesión autorizada de Firebase, ejecutar desde este directorio:
 
-Todas requieren usuario autenticado. Los errores de negocio deben lanzarse con
-`HttpsError('failed-precondition' | 'invalid-argument' | 'permission-denied' | 'not-found', 'mensaje en español')`:
-la app muestra el mensaje tal cual al usuario.
-
-| Función | Rol permitido | Entrada (`data`) | Respuesta | Debe validar / hacer |
-|---|---|---|---|---|
-| `registrarPedido` | vendedor, supervisor | `cliente`, `telefonoCliente?`, `canal`, `prioridad`, `horaRecojo` (ISO 8601 UTC), `observaciones?`, `items: [{productoId, cantidad}]`, `operacionId` | `{ pedidoId }` | Cantidades > 0 y ≤ stock; genera `codigo`; calcula `total` con el precio del servidor; crea pedido (`pendiente`) + `items_pedido` en una transacción |
-| `tomarPedido` | almacenero | `pedidoId` | `{}` | Solo si `estado == pendiente` (transacción, evita que dos almaceneros lo tomen); pone `en_preparacion`, `almaceneroId/Nombre`, `fechaInicioPicking` |
-| `confirmarRecoleccion` | almacenero asignado | `pedidoId`, `itemId`, `codigoProducto`, `cantidad`, `operacionId` | `{}` | Pedido `en_preparacion` y del almacenero; el código coincide; `cantidad` > 0 y ≤ pendiente; stock suficiente; **en una transacción** suma `cantidadRecolectada` y descuenta `stock`. Si `operacionId` ya se procesó, no hacer nada (evita descuentos duplicados) |
-| `finalizarPreparacion` | almacenero asignado | `pedidoId` | `{}` | Todos los ítems completos; pone `preparado` y `fechaFinPicking` |
-
-`operacionId` es un id único que genera la app por cada operación; sirve para que el backend
-ignore reintentos (por ejemplo, guardarlo en una colección `operaciones`).
-
-## 3. Lo que la app escribe directo en Firestore
-
-Solo `incidencias` (crear). Todo lo demás pasa por las funciones, así las Security Rules pueden
-**prohibir que la app modifique `stock`, `estado` o `items_pedido`**.
-
-## 4. Modo sin funciones (solo desarrollo)
-
-Si las funciones todavía no están desplegadas, se puede ejecutar:
-
-```
-flutter run -d chrome --dart-define=USAR_FIREBASE=true --dart-define=USAR_FUNCIONES=false
+```sh
+firebase deploy --only firestore:rules --project grupo2ninaventas
 ```
 
-En ese modo la app hace las mismas operaciones con transacciones de Firestore desde el cliente
-(`lib/data/firebase_repositorios.dart`). Requiere reglas temporales que permitan esas escrituras;
-**no usar en la entrega final**.
+Después de publicar, probar el flujo vendedor → almacenero → supervisor en Android y confirmar que el gerente pueda editar catálogo y ubicaciones.

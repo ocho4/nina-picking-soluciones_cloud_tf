@@ -9,13 +9,14 @@ import '../auth/sesion_controller.dart';
 
 /// Acceso rápido al registro de incidencias desde el picking.
 /// (El módulo completo de incidencias —listado y cambio de estado— es del
-/// integrante 3; este formulario guarda en la misma colección `incidencias`.)
+/// integrante 3; este formulario guarda en la misma colección `incidentes`.)
 class RegistrarIncidenciaScreen extends StatefulWidget {
-  const RegistrarIncidenciaScreen({super.key, required this.pedido, required this.items, this.itemInicial});
+  const RegistrarIncidenciaScreen({super.key, required this.pedido, required this.items, this.itemInicial, this.rechazar = false});
 
   final Pedido pedido;
   final List<ItemPedido> items;
   final ItemPedido? itemInicial;
+  final bool rechazar;
 
   @override
   State<RegistrarIncidenciaScreen> createState() => _RegistrarIncidenciaScreenState();
@@ -38,20 +39,22 @@ class _RegistrarIncidenciaScreenState extends State<RegistrarIncidenciaScreen> {
     if (_guardando || !_form.currentState!.validate()) return;
     setState(() => _guardando = true);
     final u = context.read<SesionController>().usuario!;
+    final repo = context.read<NinaRepository>();
+    final incidencia = Incidencia(
+      id: '',
+      pedidoId: widget.pedido.id,
+      productoId: _item?.productoId,
+      nombreProducto: _item?.nombreProducto,
+      tipo: _tipo,
+      descripcion: _descripcion.text.trim(),
+      reportadoPorId: u.uid,
+      reportadoPorNombre: u.nombre,
+      fecha: DateTime.now(),
+    );
     final ok = await ejecutarConMensajes(
       context,
-      () => context.read<NinaRepository>().registrarIncidencia(Incidencia(
-            id: '',
-            pedidoId: widget.pedido.id,
-            productoId: _item?.productoId,
-            nombreProducto: _item?.nombreProducto,
-            tipo: _tipo,
-            descripcion: _descripcion.text.trim(),
-            reportadoPorId: u.uid,
-            reportadoPorNombre: u.nombre,
-            fecha: DateTime.now(),
-          )),
-      exito: 'Incidencia registrada.',
+      () => widget.rechazar ? repo.rechazarPedido(incidencia, u) : repo.registrarIncidencia(incidencia),
+      exito: widget.rechazar ? 'Pedido rechazado e incidencia registrada.' : 'Incidencia registrada.',
     );
     if (mounted) setState(() => _guardando = false);
     if (ok && mounted) Navigator.pop(context);
@@ -60,12 +63,18 @@ class _RegistrarIncidenciaScreenState extends State<RegistrarIncidenciaScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Incidencia · ${widget.pedido.codigo}')),
+      appBar: AppBar(title: Text(widget.rechazar
+          ? 'Rechazar ${widget.pedido.codigo}'
+          : 'Incidencia · ${widget.pedido.codigo}')),
       body: Form(
         key: _form,
         child: AnchoMaximo(
           ancho: 640,
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            if (widget.rechazar) const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text('El pedido quedará bloqueado para despacho. Los productos ya recolectados conservan su movimiento de stock.'),
+            ),
             DropdownButtonFormField<TipoIncidencia>(
               initialValue: _tipo,
               decoration: const InputDecoration(labelText: 'Tipo de incidencia'),
@@ -89,6 +98,7 @@ class _RegistrarIncidenciaScreenState extends State<RegistrarIncidenciaScreen> {
             TextFormField(
               controller: _descripcion,
               maxLines: 4,
+              maxLength: 500,
               decoration: const InputDecoration(
                 labelText: 'Descripción *',
                 hintText: 'Ej.: Solo había 2 unidades en el estante, faltan 3.',
@@ -99,7 +109,7 @@ class _RegistrarIncidenciaScreenState extends State<RegistrarIncidenciaScreen> {
             FilledButton.icon(
               onPressed: _guardando ? null : _guardar,
               icon: const Icon(Icons.send),
-              label: const Text('Registrar incidencia'),
+              label: Text(widget.rechazar ? 'Rechazar y registrar incidencia' : 'Registrar incidencia'),
             ),
           ]),
         ),

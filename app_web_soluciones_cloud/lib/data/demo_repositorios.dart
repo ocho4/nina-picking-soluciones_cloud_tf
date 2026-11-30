@@ -125,6 +125,48 @@ class DemoNinaRepository implements NinaRepository {
   @override
   Future<Map<String, Ubicacion>> ubicaciones() async => Map.of(_ubicaciones);
 
+  @override
+  Stream<List<Producto>> observarProductos() => _observar(
+    _cambios.stream,
+    () =>
+        _productos.values.toList()
+          ..sort((a, b) => a.nombre.compareTo(b.nombre)),
+  );
+
+  @override
+  Stream<Map<String, Ubicacion>> observarUbicaciones() =>
+      _observar(_cambios.stream, () => Map.of(_ubicaciones));
+
+  @override
+  Future<void> guardarProducto(Producto producto, Usuario usuario) async {
+    verificarGerente(usuario);
+    final id = producto.id.isEmpty ? 'producto-${++_secuencia}' : producto.id;
+    _productos[id] = Producto.fromMap(id, {
+      ...producto.toMap(),
+      'stock': _productos[id]?.stock ?? producto.stock,
+    });
+    _notificar();
+  }
+
+  @override
+  Future<void> guardarUbicacion(
+    Ubicacion ubicacion,
+    Usuario usuario, {
+    required bool nueva,
+  }) async {
+    verificarGerente(usuario);
+    if (_ubicaciones.containsKey(ubicacion.id) == nueva) {
+      throw const NinaException(
+        'El código de ubicación ya existe o dejó de estar disponible.',
+      );
+    }
+    _ubicaciones[ubicacion.id] = ubicacion;
+    _notificar();
+  }
+
+  @override
+  Stream<List<MetricasDiarias>> metricas() => Stream.value(const []);
+
   // ---------------- Ventas ----------------
 
   @override
@@ -283,6 +325,23 @@ class DemoNinaRepository implements NinaRepository {
     });
     _notificar();
   }
+
+  @override
+  Future<void> rechazarPedido(Incidencia incidencia, Usuario usuario) async {
+    verificarRechazo(incidencia, usuario);
+    final p = _pedidos[incidencia.pedidoId];
+    if (p == null || p.estado != EstadoPedido.preparado) {
+      throw const NinaException('El pedido ya no admite el rechazo.');
+    }
+    _pedidos[p.id] = p.copyWith(estado: EstadoPedido.rechazado);
+    incidencias.add(
+      Incidencia.fromMap(p.id, {
+        ...incidencia.toMap(),
+        'fecha': incidencia.fecha,
+      }),
+    );
+    _notificar();
+  }
   // ---------------- Datos de prueba ----------------
 
   String _crearPedido({
@@ -300,10 +359,10 @@ class DemoNinaRepository implements NinaRepository {
     bool recolectado = false,
   }) {
     final id = 'p${++_secuencia}';
-    var total = 0.0;
+    final lineasValoradas = <LineaPedido>[];
     for (final (prodId, cant) in lineas) {
       final prod = _productos[prodId]!;
-      total += prod.precio * cant;
+      lineasValoradas.add(LineaPedido(producto: prod, cantidad: cant));
       final itemId = '$id-$prodId';
       _items[itemId] = ItemPedido(
         id: itemId,
@@ -330,7 +389,7 @@ class DemoNinaRepository implements NinaRepository {
       vendedorNombre: vendedor.nombre,
       almaceneroId: almacenero?.uid,
       almaceneroNombre: almacenero?.nombre,
-      total: total,
+      total: NuevoPedido.calcularTotal(lineasValoradas),
       cantidadItems: lineas.length,
       fechaCreacion: creado ?? DateTime.now(),
       observaciones: observaciones,

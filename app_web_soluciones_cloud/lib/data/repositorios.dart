@@ -22,9 +22,19 @@ abstract class NinaRepository {
   Stream<List<ItemPedido>> itemsDePedido(String pedidoId);
   Future<List<Producto>> productos();
   Future<Map<String, Ubicacion>> ubicaciones();
+  Stream<List<Producto>> observarProductos();
+  Stream<Map<String, Ubicacion>> observarUbicaciones();
+  Future<void> guardarProducto(Producto producto, Usuario usuario);
+  Future<void> guardarUbicacion(
+    Ubicacion ubicacion,
+    Usuario usuario, {
+    required bool nueva,
+  });
+  Stream<List<MetricasDiarias>> metricas();
 
   Stream<List<Incidencia>> observarIncidencias();
   Future<void> avanzarPedido(String id, EstadoPedido origen, Usuario usuario);
+  Future<void> rechazarPedido(Incidencia incidencia, Usuario usuario);
   Future<void> avanzarIncidencia(Incidencia incidencia, Usuario usuario);
 
   // ---------- Ventas ----------
@@ -46,6 +56,22 @@ abstract class NinaRepository {
 
   // ---------- Incidencias ----------
   Future<void> registrarIncidencia(Incidencia incidencia);
+}
+
+void verificarGerente(Usuario usuario) {
+  if (!usuario.activo || usuario.rol != Rol.gerente) {
+    throw StateError('Se requiere un gerente activo.');
+  }
+}
+
+void verificarRechazo(Incidencia incidencia, Usuario usuario) {
+  siguientePedido(EstadoPedido.preparado, usuario);
+  if (incidencia.pedidoId.isEmpty ||
+      incidencia.reportadoPorId != usuario.uid ||
+      incidencia.estado != 'abierta' ||
+      incidencia.descripcion.trim().isEmpty) {
+    throw StateError('Registra el motivo del rechazo.');
+  }
 }
 
 /// Id único por operación para que el backend pueda ignorar reintentos

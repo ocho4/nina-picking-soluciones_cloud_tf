@@ -21,6 +21,8 @@ Por defecto corre en **modo demo** (datos en memoria, sin Firebase). Usuarios de
 
 ## Conectar con Firebase
 
+La entrega usa Firebase Authentication y Firestore directamente mediante el SDK. Las operaciones se rigen por `firestore.rules`.
+
 1. Pedir a Favio que te agregue al proyecto de Firebase de Nina Picking.
 2. Instalar herramientas y generar la configuración:
    ```

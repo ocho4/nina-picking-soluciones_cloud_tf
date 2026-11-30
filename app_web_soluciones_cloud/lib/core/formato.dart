@@ -4,11 +4,17 @@ class Formato {
   Formato._();
 
   // Formato peruano: "S/ 1,234.50" (símbolo adelante, punto decimal).
-  static final _soles = NumberFormat.currency(locale: 'en_US', symbol: 'S/ ', decimalDigits: 2);
+  static final _soles = NumberFormat.currency(
+    locale: 'en_US',
+    symbol: 'S/ ',
+    decimalDigits: 2,
+  );
   static final _hora = DateFormat('HH:mm');
   static final _fechaHora = DateFormat('dd/MM/yyyy HH:mm');
 
   static String soles(num v) => _soles.format(v);
+  static String importe(num? valor) =>
+      valor == null ? 'Sin precio' : soles(valor);
   static String hora(DateTime d) => _hora.format(d);
   static String fechaHora(DateTime d) => _fechaHora.format(d);
 

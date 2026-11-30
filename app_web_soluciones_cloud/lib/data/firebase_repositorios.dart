@@ -98,7 +98,9 @@ class FirebaseNinaRepository implements NinaRepository {
 
   @override
   Stream<List<Pedido>> pedidos() => _pedidos.snapshots().map(
-    (s) => s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList(),
+    (s) =>
+        s.docs.map((d) => Pedido.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion)),
   );
 
   @override
@@ -121,11 +123,26 @@ class FirebaseNinaRepository implements NinaRepository {
       .map((d) => d.data() == null ? null : Pedido.fromMap(d.id, d.data()!));
 
   @override
-  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) => _itemsDe(pedidoId)
-      .snapshots()
-      .map(
-        (s) => s.docs.map((d) => ItemPedido.fromMap(d.id, d.data())).toList(),
-      );
+  Stream<List<ItemPedido>> itemsDePedido(String pedidoId) =>
+      _itemsDe(pedidoId).snapshots().asyncMap((s) async {
+        final necesitaCatalogo = s.docs.any((d) {
+          final datos = d.data();
+          return datos['codigoProducto'] == null ||
+              datos['nombreProducto'] == null ||
+              datos['ubicacionId'] == null;
+        });
+        final catalogo = necesitaCatalogo
+            ? {for (final p in await productos()) p.id: p}
+            : const <String, Producto>{};
+        return [
+          for (final d in s.docs)
+            ItemPedido.fromMap(
+              d.id,
+              d.data(),
+              producto: catalogo[d.data()['productoId']],
+            ),
+        ];
+      });
 
   @override
   Future<List<Producto>> productos() async {
@@ -142,6 +159,78 @@ class FirebaseNinaRepository implements NinaRepository {
         .timeout(AppConfig.tiempoMaximoRed);
     return {for (final d in s.docs) d.id: Ubicacion.fromMap(d.id, d.data())};
   }
+
+  @override
+  Stream<List<Producto>> observarProductos() => _productos.snapshots().map(
+    (s) =>
+        s.docs.map((d) => Producto.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => a.nombre.compareTo(b.nombre)),
+  );
+
+  @override
+  Stream<Map<String, Ubicacion>> observarUbicaciones() => _db
+      .collection(Colecciones.ubicaciones)
+      .snapshots()
+      .map(
+        (s) => {
+          for (final d in s.docs) d.id: Ubicacion.fromMap(d.id, d.data()),
+        },
+      );
+
+  @override
+  Future<void> guardarProducto(Producto producto, Usuario usuario) async {
+    verificarGerente(usuario);
+    final valores = producto.toMap();
+    if (producto.id.isEmpty) {
+      await _productos
+          .add({...valores, 'stock': producto.stock})
+          .timeout(AppConfig.tiempoMaximoRed);
+    } else {
+      await _productos
+          .doc(producto.id)
+          .update(valores)
+          .timeout(AppConfig.tiempoMaximoRed);
+    }
+  }
+
+  @override
+  Future<void> guardarUbicacion(
+    Ubicacion ubicacion,
+    Usuario usuario, {
+    required bool nueva,
+  }) async {
+    verificarGerente(usuario);
+    final ref = _db.collection(Colecciones.ubicaciones).doc(ubicacion.id);
+    await _db
+        .runTransaction((tx) async {
+          final existe = (await tx.get(ref)).exists;
+          if (existe == nueva) {
+            throw const NinaException(
+              'El código de ubicación ya existe o dejó de estar disponible.',
+            );
+          }
+          tx.set(ref, ubicacion.toMap(), SetOptions(merge: true));
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+  }
+
+  @override
+  Stream<List<MetricasDiarias>> metricas() => _db
+      .collection(Colecciones.metricas)
+      .snapshots()
+      .map(
+        (snap) => [
+          for (final doc in snap.docs)
+            if (leerFecha(doc.data()['fecha']) ?? DateTime.tryParse(doc.id)
+                case final DateTime fecha)
+              MetricasDiarias(
+                fecha,
+                (doc.data()['pedidosArmados'] as num?)?.toDouble(),
+                (doc.data()['horasDespacho'] as num?)?.toDouble(),
+                (doc.data()['pedidosConError'] as num?)?.toDouble(),
+              ),
+        ],
+      );
 
   // ---------------- Ventas ----------------
 
@@ -190,7 +279,13 @@ class FirebaseNinaRepository implements NinaRepository {
             'vendedorNombre': vendedor.nombre,
             'operarioUid': null,
             'almaceneroNombre': null,
-            'total': pedido.total,
+            'total': NuevoPedido.calcularTotal([
+              for (var i = 0; i < pedido.lineas.length; i++)
+                LineaPedido(
+                  producto: productos[i],
+                  cantidad: pedido.lineas[i].cantidad,
+                ),
+            ]),
             'cantidadItems': pedido.lineas.length,
             'observaciones': pedido.observaciones,
             'fechaCreacion': FieldValue.serverTimestamp(),
@@ -205,6 +300,7 @@ class FirebaseNinaRepository implements NinaRepository {
               'nombreProducto': p.nombre,
               'cantidad': l.cantidad,
               'cantidadRecolectada': 0,
+              'estado': 'Pendiente',
               'precioUnitario': p.precio,
               'ubicacionId': p.ubicacionId,
             });
@@ -280,7 +376,18 @@ class FirebaseNinaRepository implements NinaRepository {
           }
           final p = Pedido.fromMap(pedidoSnap.id, pedidoSnap.data()!);
           _verificarResponsable(p, almacenero);
-          final item = ItemPedido.fromMap(itemSnap.id, itemSnap.data()!);
+          final itemDatos = itemSnap.data()!;
+          final prodRef = _productos.doc('${itemDatos['productoId']}');
+          final prodSnap = await tx.get(prodRef);
+          if (!prodSnap.exists) {
+            throw const NinaException('El producto no existe.');
+          }
+          final prod = Producto.fromMap(prodSnap.id, prodSnap.data()!);
+          final item = ItemPedido.fromMap(
+            itemSnap.id,
+            itemDatos,
+            producto: prod,
+          );
           final error = Validaciones.confirmacionRecoleccion(
             item: item,
             codigoLeido: codigoLeido,
@@ -288,17 +395,18 @@ class FirebaseNinaRepository implements NinaRepository {
           );
           if (error != null) throw NinaException(error);
 
-          final prodRef = _productos.doc(item.productoId);
-          final prodSnap = await tx.get(prodRef);
-          final prod = Producto.fromMap(prodSnap.id, prodSnap.data() ?? {});
           if (prod.stock < cantidad) {
             throw NinaException(
               'Stock insuficiente de ${item.nombreProducto} '
               '(sistema: ${prod.stock}). Registra una incidencia.',
             );
           }
+          final recolectada = item.cantidadRecolectada + cantidad;
           tx.update(itemRef, {
-            'cantidadRecolectada': FieldValue.increment(cantidad),
+            'cantidadRecolectada': recolectada,
+            'estado': recolectada == item.cantidadSolicitada
+                ? 'Recolectado'
+                : 'Pendiente',
           });
           tx.update(prodRef, {'stock': FieldValue.increment(-cantidad)});
         })
@@ -422,5 +530,35 @@ class FirebaseNinaRepository implements NinaRepository {
             FieldValue.serverTimestamp(),
       });
     });
+  }
+
+  @override
+  Future<void> rechazarPedido(Incidencia incidencia, Usuario usuario) async {
+    verificarRechazo(incidencia, usuario);
+    final pedido = _pedidos.doc(incidencia.pedidoId);
+    final reporte = _db.collection(Colecciones.incidencias).doc(pedido.id);
+    await _db
+        .runTransaction((tx) async {
+          final datos = (await tx.get(pedido)).data();
+          final registrada = await tx.get(reporte);
+          if (datos == null ||
+              Pedido.fromMap(pedido.id, datos).estado !=
+                  EstadoPedido.preparado ||
+              registrada.exists) {
+            throw const NinaException('El pedido ya no admite el rechazo.');
+          }
+          tx.set(reporte, {
+            ...incidencia.toMap(),
+            'reportadoPor': usuario.uid,
+            'fecha': FieldValue.serverTimestamp(),
+          });
+          tx.update(pedido, {
+            'estado': _estado(EstadoPedido.rechazado),
+            'supervisorUid': usuario.uid,
+            'fechaRechazo': FieldValue.serverTimestamp(),
+            'incidenciaRechazoId': reporte.id,
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
   }
 }
