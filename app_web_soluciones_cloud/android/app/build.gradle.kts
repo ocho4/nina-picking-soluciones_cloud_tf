@@ -8,7 +8,8 @@ plugins {
 android {
     namespace = "pe.negociosnina.app_web_soluciones_cloud"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // NDK instalado desde Android Studio (SDK Tools → NDK Side by side).
+    ndkVersion = "30.0.16248370"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
