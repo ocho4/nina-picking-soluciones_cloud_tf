@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/formato.dart';
+import '../../core/indicadores.dart';
 import '../../core/tema.dart';
 import '../../core/widgets.dart';
 import '../../data/repositorios.dart';
@@ -34,6 +35,8 @@ class _PanelState extends State<Panel> {
   late final _pedidos = _repo.pedidos();
   late final _incidencias = _repo.observarIncidencias();
   late final _metricas = _repo.metricas();
+  late final _incidenciasKpi = _repo.observarIncidencias();
+  late final Future<List<Usuario>> _usuarios = _repo.usuarios();
   late Future<List<Producto>> _productos = _repo.productos();
   int _dias = 0;
 
@@ -219,38 +222,20 @@ class _PanelState extends State<Panel> {
                         child: Text('Productividad y calidad', style: titulo),
                       ),
                       StreamBuilder(
-                        stream: _metricas,
-                        builder: (context, snapshot) {
-                          final registros =
-                              (snapshot.data ?? <MetricasDiarias>[]).where(
-                                (m) => _dias == 0 || !m.fecha.isBefore(desde),
-                              );
-                          final (productividad, tasaError) = indicadores(
-                            registros,
-                          );
-                          return _ParDeMetricas(
-                            primera: _Metrica(
-                              icono: Icons.speed_outlined,
-                              color: NinaColores.info,
-                              valor: productividad?.toStringAsFixed(1) ?? '—',
-                              unidad: productividad == null ? null : 'ped./h',
-                              titulo: 'Productividad',
-                              detalle: productividad == null
-                                  ? 'Medición pendiente · Meta: 15 ped./h'
-                                  : 'Meta: 15 ped./h',
-                            ),
-                            segunda: _Metrica(
-                              icono: Icons.fact_check_outlined,
-                              color: NinaColores.error,
-                              valor: tasaError?.toStringAsFixed(1) ?? '—',
-                              unidad: tasaError == null ? null : '%',
-                              titulo: 'Tasa de errores',
-                              detalle: tasaError == null
-                                  ? 'Medición pendiente · Meta: 9 %'
-                                  : 'Meta: 9 %',
-                            ),
-                          );
-                        },
+                        stream: _incidenciasKpi,
+                        builder: (context, inc) => StreamBuilder(
+                          stream: _metricas,
+                          builder: (context, snapshot) => _Indicadores(
+                            historial: snap.requireData,
+                            periodo: pedidos,
+                            incidencias: inc.data ?? const <Incidencia>[],
+                            registradas:
+                                snapshot.data ?? const <MetricasDiarias>[],
+                            desde: _dias == 0 ? null : desde,
+                            usuarios: _usuarios,
+                            titulo: titulo,
+                          ),
+                        ),
                       ),
                       if (pedidos.isNotEmpty)
                         Padding(
@@ -321,6 +306,121 @@ class _PanelState extends State<Panel> {
     (m) => m.armados!,
   );
   return (productividad, tasa);
+}
+
+/// Indicadores del informe: IND-02 e IND-03 (productividad y calidad) e
+/// IND-01, IND-04 e IND-05 (inducción, ausentismo y adopción).
+class _Indicadores extends StatelessWidget {
+  const _Indicadores({
+    required this.historial,
+    required this.periodo,
+    required this.incidencias,
+    required this.registradas,
+    required this.desde,
+    required this.usuarios,
+    required this.titulo,
+  });
+
+  /// Todos los pedidos (la inducción usa el historial completo).
+  final List<Pedido> historial;
+
+  /// Pedidos del período elegido.
+  final List<Pedido> periodo;
+  final List<Incidencia> incidencias;
+
+  /// Días cargados en la colección `metricas` (prevalecen si existen).
+  final List<MetricasDiarias> registradas;
+
+  /// Inicio del período, o null para todo el historial.
+  final DateTime? desde;
+  final Future<List<Usuario>> usuarios;
+  final TextStyle? titulo;
+
+  @override
+  Widget build(BuildContext context) {
+    final registros = combinarMetricas(
+      metricasDesdePedidos(historial, incidencias),
+      registradas,
+    ).where((m) => desde == null || !m.fecha.isBefore(desde!));
+    final (productividad, tasaError) = indicadores(registros);
+    final ind = induccion(historial, pedidosConError(historial, incidencias));
+    final ausentismo = impactoAusentismo(periodo);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ParDeMetricas(
+          primera: _Metrica(
+            icono: Icons.speed_outlined,
+            color: NinaColores.info,
+            valor: productividad?.toStringAsFixed(1) ?? '—',
+            unidad: productividad == null ? null : 'ped./h',
+            titulo: 'Productividad',
+            detalle: productividad == null
+                ? 'Sin pedidos armados · Meta: 15 ped./h'
+                : 'IND-02 · Meta: 15 ped./h',
+          ),
+          segunda: _Metrica(
+            icono: Icons.fact_check_outlined,
+            color: NinaColores.error,
+            valor: tasaError?.toStringAsFixed(1) ?? '—',
+            unidad: tasaError == null ? null : '%',
+            titulo: 'Tasa de errores',
+            detalle: tasaError == null
+                ? 'Sin pedidos armados · Meta: 9 %'
+                : 'IND-03 · Meta: 9 %',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 8),
+          child: Text('Personal y continuidad', style: titulo),
+        ),
+        _ParDeMetricas(
+          primera: _Metrica(
+            icono: Icons.school_outlined,
+            color: NinaColores.primario,
+            valor: ind.semanas?.toStringAsFixed(1) ?? '—',
+            unidad: ind.semanas == null ? null : 'sem.',
+            titulo: 'Tiempo de inducción',
+            detalle: [
+              'IND-01 · Meta: 1 sem.',
+              if (ind.certificados > 0) '${ind.certificados} con autonomía',
+              if (ind.enInduccion > 0) '${ind.enInduccion} en inducción',
+            ].join(' · '),
+          ),
+          segunda: _Metrica(
+            icono: Icons.person_off_outlined,
+            color: NinaColores.alerta,
+            valor: ausentismo?.toStringAsFixed(1) ?? '—',
+            unidad: ausentismo == null ? null : 'min',
+            titulo: 'Impacto por ausentismo',
+            detalle: ausentismo == null
+                ? 'Sin pedidos en contingencia · Meta: 12.5 min'
+                : 'IND-04 · Meta: 12.5 min extra',
+          ),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder(
+          future: usuarios,
+          builder: (context, u) {
+            final valor = u.hasData ? adopcion(periodo, u.requireData) : null;
+            return _Metrica(
+              icono: Icons.phone_android_outlined,
+              color: NinaColores.exito,
+              valor:
+                  valor?.toStringAsFixed(0) ??
+                  (u.hasError || u.hasData ? '—' : '…'),
+              unidad: valor == null ? null : '%',
+              titulo: 'Adopción de la app',
+              detalle: u.hasError
+                  ? 'No disponible'
+                  : 'IND-05 · Almaceneros que registran su picking '
+                        '· Meta: 100 %',
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 class _ParDeMetricas extends StatelessWidget {

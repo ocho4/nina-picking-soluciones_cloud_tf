@@ -120,7 +120,9 @@ class _InventarioState extends State<Inventario> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           Text(
-            '${p.stock} ${p.unidad}',
+            p.stockReservado > 0
+                ? '${p.stock} ${p.unidad} · ${p.stockReservado} reserv.'
+                : '${p.stock} ${p.unidad}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],

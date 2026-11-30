@@ -10,6 +10,7 @@ import '../gestion/seguimiento.dart';
 import '../gestion/panel.dart';
 import '../auth/sesion_controller.dart';
 import '../picking/picking_lista_screen.dart';
+import '../reservas/reservas_screen.dart';
 import '../ventas/ventas_lista_screen.dart';
 
 /// Módulo de la app visible según el rol.
@@ -38,6 +39,13 @@ final List<ModuloApp> modulos = [
     icono: Icons.point_of_sale,
     visiblePara: Permisos.verVentas,
     constructor: (_) => const VentasListaScreen(),
+  ),
+  ModuloApp(
+    id: 'reservas',
+    titulo: 'Reservas',
+    icono: Icons.bookmark_border,
+    visiblePara: Permisos.verReservas,
+    constructor: (_) => const ReservasScreen(),
   ),
   ModuloApp(
     id: 'picking',

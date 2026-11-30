@@ -76,11 +76,13 @@ class FirebaseNinaRepository implements NinaRepository {
   CollectionReference<Map<String, dynamic>> get _pedidos =>
       _db.collection(Colecciones.pedidos);
   CollectionReference<Map<String, dynamic>> _itemsDe(String id) =>
-      _pedidos.doc(id).collection('items');
+      _pedidos.doc(id).collection(Colecciones.itemsPedido);
   String _estado(EstadoPedido estado) =>
       estado == EstadoPedido.preparado ? 'Armado' : estado.etiqueta;
   CollectionReference<Map<String, dynamic>> get _productos =>
       _db.collection(Colecciones.productos);
+  CollectionReference<Map<String, dynamic>> get _reservas =>
+      _db.collection(Colecciones.reservas);
 
   Future<Map<String, dynamic>> _llamar(
     String nombre,
@@ -232,7 +234,77 @@ class FirebaseNinaRepository implements NinaRepository {
         ],
       );
 
+  @override
+  Future<List<Usuario>> usuarios() async {
+    final s = await _db
+        .collection(Colecciones.usuarios)
+        .get()
+        .timeout(AppConfig.tiempoMaximoRed);
+    return [
+      for (final d in s.docs)
+        if (Usuario.fromMap(d.id, d.data()) case final Usuario u) u,
+    ];
+  }
+
   // ---------------- Ventas ----------------
+
+  /// Escribe el pedido y sus ítems dentro de [tx]. Conserva el precio del
+  /// catálogo y guarda `resumenItems` para la priorización por stock.
+  void _escribirPedido(
+    Transaction tx,
+    DocumentReference<Map<String, dynamic>> pedidoRef, {
+    required String cliente,
+    required String? telefono,
+    required CanalVenta canal,
+    required Prioridad prioridad,
+    required DateTime horaRecojo,
+    required Usuario vendedor,
+    required List<Producto> productos,
+    required List<int> cantidades,
+    String? observaciones,
+    String? reservaId,
+  }) {
+    tx.set(pedidoRef, {
+      'codigo': codigoPorFecha('PED'),
+      'cliente': cliente.trim(),
+      'telefonoCliente': telefono,
+      'canal': canal.valor,
+      'prioridad': prioridad.valor,
+      'horaRecojo': Timestamp.fromDate(horaRecojo),
+      'estado': _estado(EstadoPedido.pendiente),
+      'vendedorUid': vendedor.uid,
+      'vendedorNombre': vendedor.nombre,
+      'operarioUid': null,
+      'almaceneroNombre': null,
+      'total': NuevoPedido.calcularTotal([
+        for (var i = 0; i < productos.length; i++)
+          LineaPedido(producto: productos[i], cantidad: cantidades[i]),
+      ]),
+      'cantidadItems': productos.length,
+      'resumenItems': {
+        for (var i = 0; i < productos.length; i++)
+          productos[i].id: cantidades[i],
+      },
+      'observaciones': observaciones,
+      'reservaId': reservaId,
+      'contingencia': false,
+      'fechaCreacion': FieldValue.serverTimestamp(),
+    });
+    for (var i = 0; i < productos.length; i++) {
+      final p = productos[i];
+      tx.set(_itemsDe(pedidoRef.id).doc(), {
+        'pedidoId': pedidoRef.id,
+        'productoId': p.id,
+        'codigoProducto': p.codigo,
+        'nombreProducto': p.nombre,
+        'cantidad': cantidades[i],
+        'cantidadRecolectada': 0,
+        'estado': 'Pendiente',
+        'precioUnitario': p.precio,
+        'ubicacionId': p.ubicacionId,
+      });
+    }
+  }
 
   @override
   Future<String> registrarPedido(NuevoPedido pedido, Usuario vendedor) async {
@@ -247,8 +319,8 @@ class FirebaseNinaRepository implements NinaRepository {
       return '${r['pedidoId'] ?? ''}';
     }
 
-    // Modo directo (desarrollo): transacción que valida stock y crea
-    // el pedido con sus ítems de forma atómica.
+    // Transacción que valida el stock disponible (descontando reservas) y
+    // crea el pedido con sus ítems de forma atómica.
     final pedidoRef = _pedidos.doc();
     await _db
         .runTransaction((tx) async {
@@ -259,70 +331,45 @@ class FirebaseNinaRepository implements NinaRepository {
               throw NinaException('${l.producto.nombre} ya no existe.');
             }
             final p = Producto.fromMap(snap.id, snap.data()!);
-            if (p.stock < l.cantidad) {
+            if (p.disponible < l.cantidad) {
               throw NinaException(
                 'Stock insuficiente de ${p.nombre} '
-                '(disponible: ${p.stock}).',
+                '(disponible: ${p.disponible}).',
               );
             }
             productos.add(p);
           }
-          tx.set(pedidoRef, {
-            'codigo': _codigoPedido(),
-            'cliente': pedido.cliente.trim(),
-            'telefonoCliente': pedido.telefonoCliente,
-            'canal': pedido.canal.valor,
-            'prioridad': pedido.prioridad.valor,
-            'horaRecojo': Timestamp.fromDate(pedido.horaRecojo),
-            'estado': _estado(EstadoPedido.pendiente),
-            'vendedorUid': vendedor.uid,
-            'vendedorNombre': vendedor.nombre,
-            'operarioUid': null,
-            'almaceneroNombre': null,
-            'total': NuevoPedido.calcularTotal([
-              for (var i = 0; i < pedido.lineas.length; i++)
-                LineaPedido(
-                  producto: productos[i],
-                  cantidad: pedido.lineas[i].cantidad,
-                ),
-            ]),
-            'cantidadItems': pedido.lineas.length,
-            'observaciones': pedido.observaciones,
-            'fechaCreacion': FieldValue.serverTimestamp(),
-          });
-          for (var i = 0; i < pedido.lineas.length; i++) {
-            final l = pedido.lineas[i];
-            final p = productos[i];
-            tx.set(_itemsDe(pedidoRef.id).doc(), {
-              'pedidoId': pedidoRef.id,
-              'productoId': p.id,
-              'codigoProducto': p.codigo,
-              'nombreProducto': p.nombre,
-              'cantidad': l.cantidad,
-              'cantidadRecolectada': 0,
-              'estado': 'Pendiente',
-              'precioUnitario': p.precio,
-              'ubicacionId': p.ubicacionId,
-            });
-          }
+          _escribirPedido(
+            tx,
+            pedidoRef,
+            cliente: pedido.cliente,
+            telefono: pedido.telefonoCliente,
+            canal: pedido.canal,
+            prioridad: pedido.prioridad,
+            horaRecojo: pedido.horaRecojo,
+            vendedor: vendedor,
+            productos: productos,
+            cantidades: [for (final l in pedido.lineas) l.cantidad],
+            observaciones: pedido.observaciones,
+          );
         })
         .timeout(AppConfig.tiempoMaximoRed);
     return pedidoRef.id;
   }
 
-  String _codigoPedido() {
-    final n = DateTime.now();
-    String d(int v) => v.toString().padLeft(2, '0');
-    return 'PED-${n.year % 100}${d(n.month)}${d(n.day)}-'
-        '${d(n.hour)}${d(n.minute)}${d(n.second)}';
-  }
-
   // ---------------- Picking ----------------
 
   @override
-  Future<void> tomarPedido(String pedidoId, Usuario almacenero) async {
+  Future<void> tomarPedido(
+    String pedidoId,
+    Usuario almacenero, {
+    bool contingencia = false,
+  }) async {
     if (usarFunciones) {
-      await _llamar(Funciones.tomarPedido, {'pedidoId': pedidoId});
+      await _llamar(Funciones.tomarPedido, {
+        'pedidoId': pedidoId,
+        'contingencia': contingencia,
+      });
       return;
     }
     await _db
@@ -340,6 +387,7 @@ class FirebaseNinaRepository implements NinaRepository {
             'estado': _estado(EstadoPedido.enPreparacion),
             'operarioUid': almacenero.uid,
             'almaceneroNombre': almacenero.nombre,
+            'contingencia': contingencia,
             'fechaInicioPicking': FieldValue.serverTimestamp(),
           });
         })
@@ -523,11 +571,15 @@ class FirebaseNinaRepository implements NinaRepository {
         }
         verificarCantidades(items);
       }
+      final campoFecha = switch (nuevo) {
+        EstadoPedido.validado => 'fechaValidacion',
+        EstadoPedido.embalado => 'fechaEmbalaje',
+        _ => 'fechaDespacho',
+      };
       tx.update(ref, {
         'estado': _estado(nuevo),
         'supervisorUid': u.uid,
-        (nuevo == EstadoPedido.validado ? 'fechaValidacion' : 'fechaDespacho'):
-            FieldValue.serverTimestamp(),
+        campoFecha: FieldValue.serverTimestamp(),
       });
     });
   }
@@ -560,5 +612,170 @@ class FirebaseNinaRepository implements NinaRepository {
           });
         })
         .timeout(AppConfig.tiempoMaximoRed);
+  }
+
+  // ---------------- Reservas ----------------
+
+  @override
+  Stream<List<Reserva>> reservas() => _reservas.snapshots().map(
+    (s) =>
+        s.docs.map((d) => Reserva.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion)),
+  );
+
+  @override
+  Future<String> registrarReserva(
+    NuevaReserva reserva,
+    Usuario vendedor,
+  ) async {
+    verificarVendedor(vendedor);
+    final error = Validaciones.nuevaReserva(reserva);
+    if (error != null) throw NinaException(error);
+    final ref = _reservas.doc();
+    final ahora = DateTime.now();
+    await _db
+        .runTransaction((tx) async {
+          final productos = <Producto>[];
+          for (final l in reserva.lineas) {
+            final snap = await tx.get(_productos.doc(l.producto.id));
+            if (!snap.exists) {
+              throw NinaException('${l.producto.nombre} ya no existe.');
+            }
+            final p = Producto.fromMap(snap.id, snap.data()!);
+            if (p.disponible < l.cantidad) {
+              throw NinaException(
+                'Stock insuficiente de ${p.nombre} '
+                '(disponible: ${p.disponible}).',
+              );
+            }
+            productos.add(p);
+          }
+          final total = NuevoPedido.calcularTotal([
+            for (var i = 0; i < productos.length; i++)
+              LineaPedido(
+                producto: productos[i],
+                cantidad: reserva.lineas[i].cantidad,
+              ),
+          ]);
+          if (total == null ||
+              reserva.adelanto + 0.005 < Validaciones.adelantoMinimo(total) ||
+              reserva.adelanto > total) {
+            throw const NinaException(
+              'El adelanto debe ser al menos el 20 % del total.',
+            );
+          }
+          for (var i = 0; i < productos.length; i++) {
+            final p = productos[i];
+            tx.update(_productos.doc(p.id), {
+              'stockReservado': p.stockReservado + reserva.lineas[i].cantidad,
+            });
+          }
+          tx.set(ref, {
+            'codigo': codigoPorFecha('RES', ahora),
+            'cliente': reserva.cliente.trim(),
+            'telefonoCliente': reserva.telefonoCliente,
+            'canal': reserva.canal.valor,
+            'lineas': {
+              for (final l in reserva.lineas) l.producto.id: l.cantidad,
+            },
+            'total': total,
+            'adelanto': reserva.adelanto,
+            'estado': EstadoReserva.activa.valor,
+            'vendedorUid': vendedor.uid,
+            'vendedorNombre': vendedor.nombre,
+            'fechaCreacion': FieldValue.serverTimestamp(),
+            'venceEn': Timestamp.fromDate(ahora.add(Reserva.duracion)),
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+    return ref.id;
+  }
+
+  /// Lee la reserva y sus productos dentro de [tx] y verifica que siga activa.
+  Future<(Reserva, List<Producto>)> _leerReserva(
+    Transaction tx,
+    String id,
+  ) async {
+    final snap = await tx.get(_reservas.doc(id));
+    if (!snap.exists) throw const NinaException('La reserva no existe.');
+    final reserva = Reserva.fromMap(snap.id, snap.data()!);
+    if (!reserva.abierta) {
+      throw const NinaException('La reserva ya fue cerrada.');
+    }
+    final productos = <Producto>[];
+    for (final productoId in reserva.lineas.keys) {
+      final p = await tx.get(_productos.doc(productoId));
+      if (!p.exists) throw const NinaException('Un producto ya no existe.');
+      productos.add(Producto.fromMap(p.id, p.data()!));
+    }
+    return (reserva, productos);
+  }
+
+  @override
+  Future<void> liberarReserva(Reserva reserva, Usuario usuario) async {
+    verificarLiberacion(reserva, usuario);
+    await _db
+        .runTransaction((tx) async {
+          final (actual, productos) = await _leerReserva(tx, reserva.id);
+          for (final p in productos) {
+            final restante = p.stockReservado - actual.lineas[p.id]!;
+            tx.update(_productos.doc(p.id), {
+              'stockReservado': restante < 0 ? 0 : restante,
+            });
+          }
+          tx.update(_reservas.doc(reserva.id), {
+            'estado': EstadoReserva.liberada.valor,
+            'cerradoPor': usuario.uid,
+            'fechaCierre': FieldValue.serverTimestamp(),
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+  }
+
+  @override
+  Future<String> convertirReserva(Reserva reserva, Usuario vendedor) async {
+    verificarConversion(reserva, vendedor, DateTime.now());
+    final pedidoRef = _pedidos.doc();
+    await _db
+        .runTransaction((tx) async {
+          final (actual, productos) = await _leerReserva(tx, reserva.id);
+          final cantidades = [for (final p in productos) actual.lineas[p.id]!];
+          for (var i = 0; i < productos.length; i++) {
+            final p = productos[i];
+            final restante = p.stockReservado - cantidades[i];
+            if (p.stock < cantidades[i]) {
+              throw NinaException(
+                'Stock insuficiente de ${p.nombre} (sistema: ${p.stock}).',
+              );
+            }
+            tx.update(_productos.doc(p.id), {
+              'stockReservado': restante < 0 ? 0 : restante,
+            });
+          }
+          _escribirPedido(
+            tx,
+            pedidoRef,
+            cliente: actual.cliente,
+            telefono: actual.telefonoCliente,
+            canal: actual.canal,
+            prioridad: Prioridad.media,
+            horaRecojo: DateTime.now().add(const Duration(hours: 1)),
+            vendedor: vendedor,
+            productos: productos,
+            cantidades: cantidades,
+            observaciones:
+                'Reserva ${actual.codigo} · adelanto '
+                'S/ ${actual.adelanto.toStringAsFixed(2)}',
+            reservaId: actual.id,
+          );
+          tx.update(_reservas.doc(reserva.id), {
+            'estado': EstadoReserva.convertida.valor,
+            'pedidoId': pedidoRef.id,
+            'cerradoPor': vendedor.uid,
+            'fechaCierre': FieldValue.serverTimestamp(),
+          });
+        })
+        .timeout(AppConfig.tiempoMaximoRed);
+    return pedidoRef.id;
   }
 }

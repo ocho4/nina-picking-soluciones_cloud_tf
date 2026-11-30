@@ -44,7 +44,7 @@ void main() {
     expect(Pedido.fromMap('P2', {'total': 0}).total, 0);
   });
 
-  test('Supervisor valida y despacha en orden', () async {
+  test('Supervisor valida, embala y despacha en orden', () async {
     final repo = DemoNinaRepository();
     final p = (await repo.pedidosPorEstado([
       EstadoPedido.preparado,
@@ -59,7 +59,14 @@ void main() {
       repo.avanzarPedido(p.id, p.estado, supervisor),
       throwsStateError,
     );
+    // Un pedido validado no se despacha sin pasar por el embalaje.
     await repo.avanzarPedido(p.id, EstadoPedido.validado, supervisor);
+    expect((await repo.pedido(p.id).first)!.estado, EstadoPedido.embalado);
+    await expectLater(
+      repo.avanzarPedido(p.id, EstadoPedido.validado, supervisor),
+      throwsStateError,
+    );
+    await repo.avanzarPedido(p.id, EstadoPedido.embalado, supervisor);
     final actualizado = (await repo.pedido(p.id).first)!;
     expect(actualizado.estado, EstadoPedido.despachado);
     expect(csvPedidos([actualizado]), contains('"Despachado"'));

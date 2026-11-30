@@ -24,4 +24,9 @@ class Permisos {
   static bool verIncidencias(Rol r) =>
       r == Rol.almacenero || r == Rol.supervisor || r == Rol.gerente;
   static bool verPanel(Rol r) => r == Rol.supervisor || r == Rol.gerente;
+
+  // Reservas y stock comprometido (apartados de 48 h).
+  static bool verReservas(Rol r) => r == Rol.vendedor || r == Rol.gerente;
+  static bool registrarReserva(Rol r) => r == Rol.vendedor;
+  static bool liberarReserva(Rol r) => r == Rol.vendedor || r == Rol.gerente;
 }

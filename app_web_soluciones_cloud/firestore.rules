@@ -59,10 +59,11 @@ service cloud.firestore {
         && incidencia.fecha == request.time;
     }
 
-    // 1. Usuarios. Cada cuenta puede leer su perfil. El gerente puede
-    // consultar, crear y actualizar perfiles, roles y estados de activación.
+    // 1. Usuarios. Cada cuenta puede leer su perfil. El supervisor y el
+    // gerente consultan el personal (indicador de adopción IND-05). Solo el
+    // gerente crea y actualiza perfiles, roles y estados de activación.
     match /usuarios/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || rol(['gerente']));
+      allow read: if signedIn() && (request.auth.uid == uid || rol(['supervisor', 'gerente']));
       allow create: if rol(['gerente'])
         && request.resource.data.keys().hasAll(['nombre', 'rol', 'activo'])
         && request.resource.data.rol in ['vendedor', 'almacenero', 'supervisor', 'gerente']
@@ -82,6 +83,8 @@ service cloud.firestore {
     // 3. Productos. El gerente puede crear y editar la ficha. Al editar,
     // el stock se conserva y el código se puede completar si estaba vacío.
     // El almacenero solo puede reducir el stock o conservar su valor.
+    // El vendedor y el gerente solo cambian el stock reservado (apartados),
+    // que nunca supera el stock físico.
     match /productos/{productoId} {
       allow read: if activo();
       allow create: if rol(['gerente']) && datosProducto(request.resource.data)
@@ -94,13 +97,19 @@ service cloud.firestore {
         || (rol(['almacenero'])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
           && request.resource.data.stock is number && resource.data.stock is number
-          && request.resource.data.stock >= 0 && request.resource.data.stock <= resource.data.stock);
+          && request.resource.data.stock >= 0 && request.resource.data.stock <= resource.data.stock)
+        || (rol(['vendedor', 'gerente'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockReservado'])
+          && request.resource.data.stockReservado is number
+          && request.resource.data.stockReservado >= 0
+          && request.resource.data.stockReservado <= resource.data.stock);
     }
 
     // 4. Pedidos. El vendedor registra pedidos pendientes a su nombre.
     // El almacenero cambia el estado a En preparación y luego a Armado.
-    // El supervisor valida, despacha un pedido validado o rechaza un pedido
-    // armado con su incidencia. El estado Rechazado no admite despacho.
+    // El supervisor valida, embala un pedido validado, despacha un pedido
+    // embalado o rechaza un pedido armado con su incidencia. El estado
+    // Rechazado no admite despacho.
     match /pedidos/{pedidoId} {
       allow read: if personal();
       allow create: if rol(['vendedor']) && request.resource.data.estado == 'Pendiente'
@@ -112,9 +121,10 @@ service cloud.firestore {
             || (resource.data.estado == 'En preparación' && request.resource.data.estado == 'Armado')))
         || (rol(['supervisor'])
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['estado', 'supervisorUid', 'fechaValidacion', 'fechaDespacho', 'fechaRechazo', 'incidenciaRechazoId'])
+            .hasOnly(['estado', 'supervisorUid', 'fechaValidacion', 'fechaEmbalaje', 'fechaDespacho', 'fechaRechazo', 'incidenciaRechazoId'])
           && ((resource.data.estado in ['Armado', 'Preparado', 'preparado'] && request.resource.data.estado == 'Validado')
-            || (resource.data.estado in ['Validado', 'validado'] && request.resource.data.estado == 'Despachado')
+            || (resource.data.estado in ['Validado', 'validado'] && request.resource.data.estado == 'Embalado')
+            || (resource.data.estado in ['Embalado', 'embalado'] && request.resource.data.estado == 'Despachado')
             || (resource.data.estado in ['Armado', 'Preparado', 'preparado'] && request.resource.data.estado == 'Rechazado'
               && request.resource.data.supervisorUid == request.auth.uid
               && request.resource.data.fechaRechazo == request.time
@@ -153,8 +163,34 @@ service cloud.firestore {
     }
 
     // 6. Métricas diarias del Panel. Lectura para supervisor y gerente.
+    // La app calcula los indicadores con los pedidos; un día cargado aquí
+    // reemplaza el cálculo de ese día.
     match /metricas/{fecha} {
       allow read: if rol(['supervisor', 'gerente']);
+    }
+
+    // 7. Reservas (apartados de 48 h). El vendedor registra la reserva a su
+    // nombre con un adelanto de al menos el 20 % y un plazo de 48 horas.
+    // El vendedor la convierte en pedido o la libera; el gerente también
+    // puede liberarla. Una reserva cerrada no vuelve a abrirse.
+    match /reservas/{reservaId} {
+      allow read: if rol(['vendedor', 'supervisor', 'gerente']);
+      allow create: if rol(['vendedor'])
+        && request.resource.data.vendedorUid == request.auth.uid
+        && request.resource.data.estado == 'activa'
+        && request.resource.data.total is number && request.resource.data.total > 0
+        && request.resource.data.adelanto is number
+        && request.resource.data.adelanto >= request.resource.data.total * 0.2 - 0.01
+        && request.resource.data.adelanto <= request.resource.data.total
+        && request.resource.data.venceEn is timestamp
+        && request.resource.data.venceEn <= request.time + duration.value(49, 'h');
+      allow update: if resource.data.estado == 'activa'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['estado', 'pedidoId', 'cerradoPor', 'fechaCierre'])
+        && request.resource.data.cerradoPor == request.auth.uid
+        && ((rol(['vendedor']) && request.resource.data.estado == 'convertida'
+              && request.resource.data.pedidoId is string)
+          || (rol(['vendedor', 'gerente']) && request.resource.data.estado == 'liberada'));
     }
   }
 }

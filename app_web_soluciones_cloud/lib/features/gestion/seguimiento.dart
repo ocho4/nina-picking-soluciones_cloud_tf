@@ -46,6 +46,7 @@ class _ValidacionState extends State<Validacion> {
   static const estados = [
     EstadoPedido.preparado,
     EstadoPedido.validado,
+    EstadoPedido.embalado,
     EstadoPedido.despachado,
     EstadoPedido.rechazado,
   ];
@@ -86,7 +87,8 @@ class _ValidacionState extends State<Validacion> {
                     onTap: () => abrirPedido(c, p.id),
                   ),
                   if (p.estado == EstadoPedido.preparado ||
-                      p.estado == EstadoPedido.validado)
+                      p.estado == EstadoPedido.validado ||
+                      p.estado == EstadoPedido.embalado)
                     ButtonBarPedido(pedido: p, repo: repo),
                 ],
               ),
@@ -103,9 +105,11 @@ class ButtonBarPedido extends StatelessWidget {
   final NinaRepository repo;
   @override
   Widget build(BuildContext c) {
-    final accion = pedido.estado == EstadoPedido.preparado
-        ? 'Validar pedido'
-        : 'Registrar despacho';
+    final accion = switch (pedido.estado) {
+      EstadoPedido.preparado => 'Validar pedido',
+      EstadoPedido.validado => 'Registrar embalaje',
+      _ => 'Registrar despacho',
+    };
     final u = c.read<SesionController>().usuario!;
     return OverflowBar(
       alignment: MainAxisAlignment.end,

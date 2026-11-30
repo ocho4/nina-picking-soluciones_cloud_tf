@@ -51,6 +51,7 @@ class PedidoDetalleScreen extends StatelessWidget {
                     _Linea('Vendedor', vendedor.isEmpty ? 'No registrado' : vendedor),
                     if (p.almaceneroNombre != null) _Linea('Almacenero', p.almaceneroNombre!),
                     if ((p.observaciones ?? '').isNotEmpty) _Linea('Observaciones', p.observaciones!),
+                    if (p.contingencia) const _Linea('Atención', 'En contingencia (personal de reemplazo)'),
                     const Divider(height: 24),
                     _LineaEstados(actual: p.estado),
                   ]),
@@ -163,7 +164,8 @@ class _Linea extends StatelessWidget {
       );
 }
 
-/// Seguimiento visual del estado: Pendiente → En preparación → Preparado → Validado → Despachado.
+/// Seguimiento visual del estado:
+/// Pendiente → En preparación → Armado → Validado → Embalado → Despachado.
 class _LineaEstados extends StatelessWidget {
   const _LineaEstados({required this.actual});
   final EstadoPedido actual;
@@ -173,6 +175,7 @@ class _LineaEstados extends StatelessWidget {
     EstadoPedido.enPreparacion,
     EstadoPedido.preparado,
     EstadoPedido.validado,
+    EstadoPedido.embalado,
     EstadoPedido.despachado,
   ];
 
