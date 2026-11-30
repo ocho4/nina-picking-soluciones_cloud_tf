@@ -36,8 +36,9 @@ class Validaciones {
   static String? cantidadPedido(int? cantidad, Producto producto) {
     if (cantidad == null) return 'Cantidad no válida.';
     if (cantidad <= 0) return 'La cantidad debe ser mayor a 0.';
-    if (cantidad > producto.stock) {
-      return 'Solo hay ${producto.stock} ${producto.unidad} de ${producto.nombre}.';
+    if (cantidad > producto.disponible) {
+      return 'Solo hay ${producto.disponible} ${producto.unidad} disponibles '
+          'de ${producto.nombre}.';
     }
     return null;
   }
@@ -94,5 +95,37 @@ class Validaciones {
           'stock, registra una incidencia.';
     }
     return null;
+  }
+
+  /// Valida una reserva: cliente, productos disponibles y adelanto ≥ 20 %.
+  static String? nuevaReserva(NuevaReserva r) {
+    if (r.cliente.trim().isEmpty) return 'Ingresa el nombre del cliente.';
+    if (r.lineas.isEmpty) return 'Agrega al menos un producto.';
+    final ids = <String>{};
+    for (final l in r.lineas) {
+      if (!ids.add(l.producto.id)) {
+        return '${l.producto.nombre} está repetido en la reserva.';
+      }
+      final e = cantidadPedido(l.cantidad, l.producto);
+      if (e != null) return e;
+    }
+    final total = r.total;
+    if (total == null || total <= 0) {
+      return 'Todos los productos reservados deben tener precio.';
+    }
+    final minimo = adelantoMinimo(total);
+    if (r.adelanto + 0.005 < minimo) {
+      return 'El adelanto mínimo es S/ ${minimo.toStringAsFixed(2)} (20 %).';
+    }
+    if (r.adelanto > total) return 'El adelanto no puede superar el total.';
+    return null;
+  }
+
+  /// 20 % del total, redondeado a céntimos hacia arriba. Se calcula en
+  /// céntimos para evitar errores de coma flotante (14 × 0.2 = 2.8000…03).
+  static double adelantoMinimo(double total) {
+    final centimos = (total * 100).round();
+    // Techo entero de centimos × 20 / 100.
+    return ((centimos * 20 + 99) ~/ 100) / 100;
   }
 }

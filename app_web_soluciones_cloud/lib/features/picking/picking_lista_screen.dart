@@ -10,7 +10,8 @@ import '../../models/modelos.dart';
 import '../auth/sesion_controller.dart';
 import 'picking_detalle_screen.dart';
 
-/// Pedidos pendientes de preparación, ordenados por prioridad y hora de recojo.
+/// Pedidos pendientes de preparación, ordenados con las reglas de
+/// [Priorizacion]: stock disponible, urgencia, hora de recojo y canal.
 class PickingListaScreen extends StatefulWidget {
   const PickingListaScreen({super.key});
 
@@ -20,6 +21,8 @@ class PickingListaScreen extends StatefulWidget {
 
 class _PickingListaScreenState extends State<PickingListaScreen> {
   late Stream<List<Pedido>> _stream;
+  late final Stream<List<Producto>> _productos =
+      context.read<NinaRepository>().observarProductos();
 
   @override
   void initState() {
@@ -39,16 +42,17 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
       context, MaterialPageRoute(builder: (_) => PickingDetalleScreen(pedidoId: p.id)));
 
   Future<void> _tomar(Pedido p) async {
-    final ok = await confirmar(context,
-        titulo: 'Tomar pedido ${p.codigo}',
-        mensaje: 'Cliente: ${p.cliente}\nRecojo: ${Formato.recojo(p.horaRecojo)}\n\n'
-            'El pedido quedará asignado a ti y ningún otro almacenero podrá tomarlo.',
-        aceptar: 'Tomar pedido');
-    if (!ok || !mounted) return;
+    final contingencia = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DialogoTomar(pedido: p),
+    );
+    if (contingencia == null || !mounted) return;
     final usuario = context.read<SesionController>().usuario!;
     final exito = await ejecutarConMensajes(
       context,
-      () => context.read<NinaRepository>().tomarPedido(p.id, usuario),
+      () => context
+          .read<NinaRepository>()
+          .tomarPedido(p.id, usuario, contingencia: contingencia),
       exito: 'Pedido ${p.codigo} asignado. ¡Empieza la recolección!',
     );
     if (exito && mounted) _abrir(p);
@@ -75,7 +79,14 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
             builder: (context, snap) {
               if (snap.hasError) return VistaMensaje.error(snap.error!, onReintentar: _recargar);
               if (!snap.hasData) return const Cargando();
-              final todos = snap.data!;
+              return StreamBuilder<List<Producto>>(
+                stream: _productos,
+                builder: (context, prod) {
+              // Sin catálogo todavía se usa el orden sin stock.
+              final stock = {
+                for (final x in prod.data ?? const <Producto>[]) x.id: x.stock,
+              };
+              final todos = Priorizacion.ordenar(snap.data!, stock);
               final pendientes = todos.where((p) => p.estado == EstadoPedido.pendiente).toList();
               final enCurso = todos
                   .where((p) =>
@@ -85,15 +96,20 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
               return TabBarView(children: [
                 _lista(
                   pendientes,
+                  stock: stock,
                   vacio: 'No hay pedidos pendientes de preparación',
                   accion: esAlmacenero ? ('Tomar pedido', _tomar) : null,
                 ),
                 _lista(
                   enCurso,
+                  // Ya se descontó lo recolectado: no se evalúa faltante.
+                  stock: const {},
                   vacio: esAlmacenero ? 'No tienes pedidos en preparación' : 'Ningún pedido en preparación',
                   accion: ('Continuar', _abrir),
                 ),
               ]);
+                },
+              );
             },
           ),
         ),
@@ -102,7 +118,9 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
   }
 
   Widget _lista(List<Pedido> pedidos,
-      {required String vacio, (String, void Function(Pedido))? accion}) {
+      {required String vacio,
+      required Map<String, int> stock,
+      (String, void Function(Pedido))? accion}) {
     if (pedidos.isEmpty) {
       return VistaMensaje(icono: Icons.inbox_outlined, titulo: vacio);
     }
@@ -114,6 +132,7 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
         itemBuilder: (_, i) => _TarjetaPicking(
           pedido: pedidos[i],
           posicion: i + 1,
+          stockSuficiente: pedidos[i].stockSuficiente(stock),
           accion: accion,
           onTap: () => _abrir(pedidos[i]),
         ),
@@ -123,10 +142,17 @@ class _PickingListaScreenState extends State<PickingListaScreen> {
 }
 
 class _TarjetaPicking extends StatelessWidget {
-  const _TarjetaPicking({required this.pedido, required this.posicion, required this.onTap, this.accion});
+  const _TarjetaPicking({
+    required this.pedido,
+    required this.posicion,
+    required this.onTap,
+    this.accion,
+    this.stockSuficiente,
+  });
 
   final Pedido pedido;
   final int posicion;
+  final bool? stockSuficiente;
   final VoidCallback onTap;
   final (String, void Function(Pedido))? accion;
 
@@ -174,12 +200,33 @@ class _TarjetaPicking extends StatelessWidget {
                               fontWeight: urgente ? FontWeight.bold : FontWeight.normal)),
                     ]),
                     Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.storefront_outlined, size: 16, color: Colors.grey.shade600),
+                      const SizedBox(width: 4),
+                      Text(p.canal.etiqueta, style: TextStyle(color: Colors.grey.shade700)),
+                    ]),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.shopping_cart_outlined, size: 16, color: Colors.grey.shade600),
                       const SizedBox(width: 4),
                       if (p.cantidadItems != null)
                         Text('${p.cantidadItems} producto(s)', style: TextStyle(color: Colors.grey.shade700)),
                     ]),
                   ]),
+                  if (stockSuficiente == false) ...[
+                    const SizedBox(height: 6),
+                    const Etiqueta(
+                      texto: 'Stock insuficiente: revisar antes de tomar',
+                      color: NinaColores.error,
+                      icono: Icons.inventory_2_outlined,
+                    ),
+                  ],
+                  if (p.contingencia) ...[
+                    const SizedBox(height: 6),
+                    const Etiqueta(
+                      texto: 'Atendido en contingencia',
+                      color: NinaColores.alerta,
+                      icono: Icons.person_off_outlined,
+                    ),
+                  ],
                   if (p.almaceneroNombre != null) ...[
                     const SizedBox(height: 4),
                     Text('Asignado a: ${p.almaceneroNombre}', style: TextStyle(color: Colors.grey.shade700)),
@@ -202,6 +249,56 @@ class _TarjetaPicking extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Confirma la toma del pedido. Devuelve true si lo atiende personal de
+/// reemplazo (contingencia), false si es el turno habitual y null si cancela.
+class _DialogoTomar extends StatefulWidget {
+  const _DialogoTomar({required this.pedido});
+
+  final Pedido pedido;
+
+  @override
+  State<_DialogoTomar> createState() => _DialogoTomarState();
+}
+
+class _DialogoTomarState extends State<_DialogoTomar> {
+  bool _contingencia = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.pedido;
+    return AlertDialog(
+      title: Text('Tomar pedido ${p.codigo}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Cliente: ${p.cliente}\nRecojo: ${Formato.recojo(p.horaRecojo)}\n\n'
+              'El pedido quedará asignado a ti y ningún otro almacenero podrá tomarlo.'),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            key: const Key('check_contingencia'),
+            contentPadding: EdgeInsets.zero,
+            value: _contingencia,
+            onChanged: (v) => setState(() => _contingencia = v ?? false),
+            title: const Text('Atiendo en contingencia'),
+            subtitle: const Text('Reemplazo a un compañero ausente'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _contingencia),
+          child: const Text('Tomar pedido'),
+        ),
+      ],
     );
   }
 }

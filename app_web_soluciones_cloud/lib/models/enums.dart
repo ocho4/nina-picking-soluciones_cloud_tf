@@ -25,6 +25,7 @@ enum EstadoPedido {
   enPreparacion('en_preparacion', 'En preparación'),
   preparado('preparado', 'Preparado'),
   validado('validado', 'Validado'),
+  embalado('embalado', 'Embalado'),
   rechazado('rechazado', 'Rechazado'),
   despachado('despachado', 'Despachado');
 
@@ -67,15 +68,19 @@ enum Prioridad {
 }
 
 enum CanalVenta {
-  presencial('presencial', 'Presencial'),
-  whatsapp('whatsapp', 'WhatsApp'),
-  telefono('telefono', 'Teléfono'),
-  redesSociales('redes_sociales', 'Redes sociales');
+  presencial('presencial', 'Presencial', 0),
+  whatsapp('whatsapp', 'WhatsApp', 1),
+  telefono('telefono', 'Teléfono', 1),
+  redesSociales('redes_sociales', 'Redes sociales', 2);
 
-  const CanalVenta(this.valor, this.etiqueta);
+  const CanalVenta(this.valor, this.etiqueta, this.orden);
 
   final String valor;
   final String etiqueta;
+
+  /// Regla de priorización por canal: el cliente presencial espera en el
+  /// puesto, luego teléfono y WhatsApp, y al final redes sociales.
+  final int orden;
 
   static CanalVenta desde(String? valor) {
     for (final c in CanalVenta.values) {
@@ -101,5 +106,25 @@ enum TipoIncidencia {
       if (t.valor == valor) return t;
     }
     return TipoIncidencia.faltante;
+  }
+}
+
+/// Ciclo de vida de una reserva (apartado de 48 horas).
+enum EstadoReserva {
+  activa('activa', 'Activa'),
+  vencida('vencida', 'Vencida'),
+  convertida('convertida', 'Convertida en pedido'),
+  liberada('liberada', 'Liberada');
+
+  const EstadoReserva(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static EstadoReserva desde(String? valor) {
+    for (final e in EstadoReserva.values) {
+      if (e.valor == valor) return e;
+    }
+    return EstadoReserva.activa;
   }
 }

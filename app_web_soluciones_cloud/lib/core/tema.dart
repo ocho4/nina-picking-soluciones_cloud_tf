@@ -21,8 +21,16 @@ class NinaColores {
         EstadoPedido.enPreparacion => info,
         EstadoPedido.preparado => const Color(0xFF6A1B9A),
         EstadoPedido.validado => const Color(0xFF00838F),
+        EstadoPedido.embalado => const Color(0xFF5D4037),
         EstadoPedido.rechazado => error,
         EstadoPedido.despachado => exito,
+      };
+
+  static Color reserva(EstadoReserva e) => switch (e) {
+        EstadoReserva.activa => info,
+        EstadoReserva.vencida => error,
+        EstadoReserva.convertida => exito,
+        EstadoReserva.liberada => neutro,
       };
 
   static Color prioridad(Prioridad p) => switch (p) {

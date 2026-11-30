@@ -68,13 +68,13 @@ class _NuevoPedidoScreenState extends State<NuevoPedidoScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _SelectorProducto(
+      builder: (_) => SelectorProducto(
         productos: productos,
         yaAgregados: _lineas.map((l) => l.producto.id).toSet(),
       ),
     );
     if (elegido == null) return;
-    if (elegido.stock <= 0) {
+    if (elegido.disponible <= 0) {
       if (mounted) mostrarMensaje(context, '${elegido.nombre} no tiene stock.', error: true);
       return;
     }
@@ -203,7 +203,7 @@ class _NuevoPedidoScreenState extends State<NuevoPedidoScreen> {
                     child: const Text('Aún no agregaste productos.'),
                   ),
                 for (final l in _lineas) ...[
-                  _LineaProducto(
+                  LineaProducto(
                     key: ValueKey(l.producto.id),
                     linea: l,
                     onCambio: () => setState(() {}),
@@ -251,18 +251,18 @@ class _NuevoPedidoScreenState extends State<NuevoPedidoScreen> {
 }
 
 /// Fila de un producto en el pedido con control de cantidad validado contra el stock.
-class _LineaProducto extends StatefulWidget {
-  const _LineaProducto({super.key, required this.linea, required this.onCambio, required this.onQuitar});
+class LineaProducto extends StatefulWidget {
+  const LineaProducto({super.key, required this.linea, required this.onCambio, required this.onQuitar});
 
   final LineaPedido linea;
   final VoidCallback onCambio;
   final VoidCallback onQuitar;
 
   @override
-  State<_LineaProducto> createState() => _LineaProductoState();
+  State<LineaProducto> createState() => LineaProductoState();
 }
 
-class _LineaProductoState extends State<_LineaProducto> {
+class LineaProductoState extends State<LineaProducto> {
   late final TextEditingController _cant = TextEditingController(text: '${widget.linea.cantidad}');
 
   @override
@@ -288,7 +288,7 @@ class _LineaProductoState extends State<_LineaProducto> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${p.codigo} · ${Formato.importe(p.precio)} · Stock: ${p.stock}',
+              Text('${p.codigo} · ${Formato.importe(p.precio)} · Disponible: ${p.disponible}',
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
               Text('Subtotal: ${Formato.importe(l.subtotal)}', style: const TextStyle(fontSize: 13)),
             ]),
@@ -309,7 +309,7 @@ class _LineaProductoState extends State<_LineaProducto> {
               validator: (v) {
                 final n = int.tryParse(v ?? '');
                 if (n == null || n <= 0) return 'Mín. 1';
-                if (n > p.stock) return 'Máx. ${p.stock}';
+                if (n > p.disponible) return 'Máx. ${p.disponible}';
                 return null;
               },
               onChanged: (v) {
@@ -319,7 +319,7 @@ class _LineaProductoState extends State<_LineaProducto> {
             ),
           ),
           IconButton(
-            onPressed: l.cantidad < p.stock ? () => _fijar(l.cantidad + 1) : null,
+            onPressed: l.cantidad < p.disponible ? () => _fijar(l.cantidad + 1) : null,
             icon: const Icon(Icons.add_circle_outline),
           ),
           IconButton(
@@ -334,17 +334,17 @@ class _LineaProductoState extends State<_LineaProducto> {
 }
 
 /// Hoja inferior para buscar y elegir un producto del catálogo.
-class _SelectorProducto extends StatefulWidget {
-  const _SelectorProducto({required this.productos, required this.yaAgregados});
+class SelectorProducto extends StatefulWidget {
+  const SelectorProducto({super.key, required this.productos, required this.yaAgregados});
 
   final List<Producto> productos;
   final Set<String> yaAgregados;
 
   @override
-  State<_SelectorProducto> createState() => _SelectorProductoState();
+  State<SelectorProducto> createState() => SelectorProductoState();
 }
 
-class _SelectorProductoState extends State<_SelectorProducto> {
+class SelectorProductoState extends State<SelectorProducto> {
   String _q = '';
 
   @override
@@ -379,7 +379,7 @@ class _SelectorProductoState extends State<_SelectorProducto> {
                   itemCount: lista.length,
                   itemBuilder: (_, i) {
                     final p = lista[i];
-                    final sinStock = p.stock <= 0;
+                    final sinStock = p.disponible <= 0;
                     return ListTile(
                       enabled: !sinStock,
                       title: Text(p.nombre),
@@ -391,7 +391,7 @@ class _SelectorProductoState extends State<_SelectorProducto> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(Formato.importe(p.precio), style: const TextStyle(fontWeight: FontWeight.bold)),
-                          Text(sinStock ? 'Sin stock' : 'Stock: ${p.stock}',
+                          Text(sinStock ? 'Sin stock' : 'Disponible: ${p.disponible}',
                               style: TextStyle(
                                   fontSize: 12,
                                   color: p.stockBajo ? NinaColores.error : Colors.grey.shade600)),

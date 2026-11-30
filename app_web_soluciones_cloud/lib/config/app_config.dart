@@ -38,7 +38,9 @@ class Colecciones {
   static const String productos = 'productos';
   static const String ubicaciones = 'ubicaciones';
   static const String pedidos = 'pedidos';
-  static const String itemsPedido = 'items_pedido';
+  /// Subcolección de cada pedido: `pedidos/{id}/items/{itemId}`.
+  static const String itemsPedido = 'items';
+  static const String reservas = 'reservas';
   static const String incidencias = 'incidentes';
   static const String metricas = 'metricas';
 }

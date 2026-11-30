@@ -33,6 +33,13 @@ const List<Usuario> usuariosDemo = [
     correo: 'gerente@nina.pe',
     rol: Rol.gerente,
   ),
+  // Personal de apoyo que reemplaza ausencias (contingencia, IND-04).
+  Usuario(
+    uid: 'u-apoyo',
+    nombre: 'Rosa Apoyo',
+    correo: 'apoyo@nina.pe',
+    rol: Rol.almacenero,
+  ),
 ];
 
 /// Emite el valor actual y luego cada vez que [cambios] notifica.
@@ -85,6 +92,7 @@ class DemoNinaRepository implements NinaRepository {
   final Map<String, Producto> _productos = {};
   final Map<String, Pedido> _pedidos = {};
   final Map<String, ItemPedido> _items = {};
+  final Map<String, Reserva> _reservas = {};
   final List<Incidencia> incidencias = [];
   int _secuencia = 1000;
 
@@ -144,6 +152,7 @@ class DemoNinaRepository implements NinaRepository {
     _productos[id] = Producto.fromMap(id, {
       ...producto.toMap(),
       'stock': _productos[id]?.stock ?? producto.stock,
+      'stockReservado': _productos[id]?.stockReservado ?? 0,
     });
     _notificar();
   }
@@ -167,6 +176,9 @@ class DemoNinaRepository implements NinaRepository {
   @override
   Stream<List<MetricasDiarias>> metricas() => Stream.value(const []);
 
+  @override
+  Future<List<Usuario>> usuarios() async => List.of(usuariosDemo);
+
   // ---------------- Ventas ----------------
 
   @override
@@ -176,9 +188,9 @@ class DemoNinaRepository implements NinaRepository {
     if (error != null) throw NinaException(error);
     for (final l in pedido.lineas) {
       final p = _productos[l.producto.id]!;
-      if (p.stock < l.cantidad) {
+      if (p.disponible < l.cantidad) {
         throw NinaException(
-          'Stock insuficiente de ${p.nombre} (disponible: ${p.stock}).',
+          'Stock insuficiente de ${p.nombre} (disponible: ${p.disponible}).',
         );
       }
     }
@@ -199,7 +211,11 @@ class DemoNinaRepository implements NinaRepository {
   // ---------------- Picking ----------------
 
   @override
-  Future<void> tomarPedido(String pedidoId, Usuario almacenero) async {
+  Future<void> tomarPedido(
+    String pedidoId,
+    Usuario almacenero, {
+    bool contingencia = false,
+  }) async {
     await _latencia();
     final p = _pedidos[pedidoId];
     if (p == null) throw const NinaException('El pedido no existe.');
@@ -213,6 +229,7 @@ class DemoNinaRepository implements NinaRepository {
       almaceneroId: almacenero.uid,
       almaceneroNombre: almacenero.nombre,
       fechaInicioPicking: DateTime.now(),
+      contingencia: contingencia,
     );
     _notificar();
   }
@@ -342,6 +359,140 @@ class DemoNinaRepository implements NinaRepository {
     );
     _notificar();
   }
+  // ---------------- Reservas ----------------
+
+  @override
+  Stream<List<Reserva>> reservas() => _observar(
+    _cambios.stream,
+    () =>
+        _reservas.values.toList()
+          ..sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion)),
+  );
+
+  @override
+  Future<String> registrarReserva(
+    NuevaReserva reserva,
+    Usuario vendedor,
+  ) async {
+    verificarVendedor(vendedor);
+    final error = Validaciones.nuevaReserva(reserva);
+    if (error != null) throw NinaException(error);
+    for (final l in reserva.lineas) {
+      final p = _productos[l.producto.id];
+      if (p == null) throw NinaException('${l.producto.nombre} ya no existe.');
+      if (p.disponible < l.cantidad) {
+        throw NinaException(
+          'Stock insuficiente de ${p.nombre} (disponible: ${p.disponible}).',
+        );
+      }
+    }
+    final id = _crearReserva(
+      cliente: reserva.cliente.trim(),
+      telefono: reserva.telefonoCliente,
+      canal: reserva.canal,
+      lineas: {for (final l in reserva.lineas) l.producto.id: l.cantidad},
+      adelanto: reserva.adelanto,
+      vendedor: vendedor,
+    );
+    _notificar();
+    return id;
+  }
+
+  void _devolverReservado(Reserva r) {
+    for (final e in r.lineas.entries) {
+      final p = _productos[e.key];
+      if (p == null) continue;
+      final restante = p.stockReservado - e.value;
+      _productos[p.id] = p.copyWith(stockReservado: restante < 0 ? 0 : restante);
+    }
+  }
+
+  Reserva _reservaAbierta(Reserva r) {
+    final actual = _reservas[r.id];
+    if (actual == null) throw const NinaException('La reserva no existe.');
+    if (!actual.abierta) throw const NinaException('La reserva ya fue cerrada.');
+    return actual;
+  }
+
+  @override
+  Future<void> liberarReserva(Reserva reserva, Usuario usuario) async {
+    verificarLiberacion(reserva, usuario);
+    final actual = _reservaAbierta(reserva);
+    _devolverReservado(actual);
+    _reservas[actual.id] = actual.copyWith(estado: EstadoReserva.liberada);
+    _notificar();
+  }
+
+  @override
+  Future<String> convertirReserva(Reserva reserva, Usuario vendedor) async {
+    verificarConversion(reserva, vendedor, DateTime.now());
+    final actual = _reservaAbierta(reserva);
+    for (final e in actual.lineas.entries) {
+      final p = _productos[e.key];
+      if (p == null || p.stock < e.value) {
+        throw NinaException(
+          'Stock insuficiente de ${p?.nombre ?? e.key} '
+          '(sistema: ${p?.stock ?? 0}).',
+        );
+      }
+    }
+    _devolverReservado(actual);
+    final pedidoId = _crearPedido(
+      cliente: actual.cliente,
+      telefono: actual.telefonoCliente,
+      canal: actual.canal,
+      prioridad: Prioridad.media,
+      horaRecojo: DateTime.now().add(const Duration(hours: 1)),
+      vendedor: vendedor,
+      lineas: [for (final e in actual.lineas.entries) (e.key, e.value)],
+      observaciones:
+          'Reserva ${actual.codigo} · adelanto '
+          'S/ ${actual.adelanto.toStringAsFixed(2)}',
+      reservaId: actual.id,
+    );
+    _reservas[actual.id] = actual.copyWith(
+      estado: EstadoReserva.convertida,
+      pedidoId: pedidoId,
+    );
+    _notificar();
+    return pedidoId;
+  }
+
+  String _crearReserva({
+    required String cliente,
+    String? telefono,
+    required CanalVenta canal,
+    required Map<String, int> lineas,
+    required double adelanto,
+    required Usuario vendedor,
+    DateTime? creada,
+  }) {
+    final id = 'r${++_secuencia}';
+    var total = 0.0;
+    for (final e in lineas.entries) {
+      final p = _productos[e.key]!;
+      total += (p.precio ?? 0) * e.value;
+      _productos[p.id] = p.copyWith(stockReservado: p.stockReservado + e.value);
+    }
+    final fecha = creada ?? DateTime.now();
+    _reservas[id] = Reserva(
+      id: id,
+      codigo: 'RES-$_secuencia',
+      cliente: cliente,
+      telefonoCliente: telefono,
+      canal: canal,
+      lineas: Map.of(lineas),
+      total: total,
+      adelanto: adelanto,
+      estado: EstadoReserva.activa,
+      vendedorId: vendedor.uid,
+      vendedorNombre: vendedor.nombre,
+      fechaCreacion: fecha,
+      venceEn: fecha.add(Reserva.duracion),
+    );
+    return id;
+  }
+
   // ---------------- Datos de prueba ----------------
 
   String _crearPedido({
@@ -357,6 +508,10 @@ class DemoNinaRepository implements NinaRepository {
     Usuario? almacenero,
     DateTime? creado,
     bool recolectado = false,
+    DateTime? inicioPicking,
+    int? minutosPicking,
+    bool contingencia = false,
+    String? reservaId,
   }) {
     final id = 'p${++_secuencia}';
     final lineasValoradas = <LineaPedido>[];
@@ -393,6 +548,13 @@ class DemoNinaRepository implements NinaRepository {
       cantidadItems: lineas.length,
       fechaCreacion: creado ?? DateTime.now(),
       observaciones: observaciones,
+      fechaInicioPicking: inicioPicking,
+      fechaFinPicking: inicioPicking == null || minutosPicking == null
+          ? null
+          : inicioPicking.add(Duration(minutes: minutosPicking)),
+      resumenItems: {for (final (prodId, cant) in lineas) prodId: cant},
+      contingencia: contingencia,
+      reservaId: reservaId,
     );
     return id;
   }
@@ -611,6 +773,7 @@ class DemoNinaRepository implements NinaRepository {
       recolectado: true,
       creado: ahora.subtract(const Duration(hours: 2)),
     );
+    _sembrarHistorial(vend, alm, ahora);
     incidencias.add(
       Incidencia(
         id: 'INC-001',
@@ -621,6 +784,69 @@ class DemoNinaRepository implements NinaRepository {
         reportadoPorNombre: alm.nombre,
         fecha: ahora,
       ),
+    );
+  }
+
+  /// Pedidos despachados de las dos últimas semanas para que el Panel
+  /// muestre los indicadores IND-01 a IND-05 en modo demo.
+  void _sembrarHistorial(Usuario vend, Usuario alm, DateTime ahora) {
+    final apoyo = usuariosDemo.last;
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    const clientes = [
+      'Bodega San Martín',
+      'Pollería El Buen Sabor',
+      'Minimarket Lucía',
+      'Restaurante Doña Carmen',
+      'Bodega Los Andes',
+    ];
+    // (días atrás, minutos de picking, almacenero, contingencia, rechazado)
+    final registros = <(int, int, Usuario, bool, bool)>[
+      (13, 24, alm, false, true),
+      (12, 21, alm, false, false),
+      (11, 19, alm, false, false),
+      (10, 17, alm, false, false),
+      (9, 16, alm, false, false),
+      (8, 14, alm, false, false),
+      (7, 13, alm, false, false),
+      (6, 12, alm, false, false),
+      (6, 27, apoyo, true, false),
+      (5, 11, alm, false, false),
+      (4, 10, alm, false, false),
+      (3, 9, alm, false, false),
+      (3, 22, apoyo, true, true),
+      (2, 9, alm, false, false),
+      (1, 8, alm, false, false),
+    ];
+    var n = 0;
+    for (final (dias, minutos, operario, contingencia, rechazado) in registros) {
+      final inicio = hoy
+          .subtract(Duration(days: dias))
+          .add(Duration(hours: 9, minutes: 20 * (n % 3)));
+      _crearPedido(
+        cliente: clientes[n % clientes.length],
+        canal: CanalVenta.values[n % CanalVenta.values.length],
+        prioridad: Prioridad.values[n % Prioridad.values.length],
+        horaRecojo: inicio.add(const Duration(hours: 2)),
+        vendedor: vend,
+        lineas: [('P002', 2 + n % 3), ('P007', 1 + n % 2)],
+        estado: rechazado ? EstadoPedido.rechazado : EstadoPedido.despachado,
+        almacenero: operario,
+        recolectado: true,
+        creado: inicio.subtract(const Duration(minutes: 30)),
+        inicioPicking: inicio,
+        minutosPicking: minutos,
+        contingencia: contingencia,
+      );
+      n++;
+    }
+    _crearReserva(
+      cliente: 'Restaurante La Huerta',
+      telefono: '987654321',
+      canal: CanalVenta.whatsapp,
+      lineas: const {'P001': 4, 'P003': 2},
+      adelanto: 22.0,
+      vendedor: vend,
+      creada: ahora.subtract(const Duration(hours: 5)),
     );
   }
 }

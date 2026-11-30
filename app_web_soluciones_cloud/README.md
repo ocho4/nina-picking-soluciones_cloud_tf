@@ -17,7 +17,19 @@ flutter test                   # pruebas
 
 Por defecto corre en **modo demo** (datos en memoria, sin Firebase). Usuarios de prueba
 (contraseña `nina1234`): `vendedor@nina.pe`, `almacenero@nina.pe`, `supervisor@nina.pe`,
-`gerente@nina.pe`. En la pantalla de login hay botones para rellenarlos.
+`gerente@nina.pe` y `apoyo@nina.pe` (almacenero de reemplazo). En la pantalla de login hay
+botones para rellenarlos. El modo demo incluye dos semanas de historial para que el Panel
+muestre los indicadores IND-01 a IND-05 y una reserva activa.
+
+## Funcionalidades alineadas al informe
+
+| Requisito del informe | En la app |
+|---|---|
+| Estados trazables del pedido | Pendiente → En preparación → Armado → Validado → **Embalado** → Despachado (o Rechazado) |
+| Priorización (BN-02 / SN-02) | Stock suficiente → urgencia → hora de recojo (bloques de 30 min) → canal (presencial, teléfono/WhatsApp, redes) |
+| Indicadores IND-01 a IND-05 | Se calculan en el Panel con los pedidos e incidencias; un día cargado en `metricas` prevalece |
+| Contingencia por ausentismo (IND-04) | Al tomar un pedido, el almacenero marca "Atiendo en contingencia" |
+| Reservas y stock comprometido (A8) | Módulo **Reservas**: apartado de 48 h con adelanto mínimo del 20 %; se convierte en pedido o se libera |
 
 ## Conectar con Firebase
 
@@ -57,6 +69,8 @@ lib/
     ventas/                  listado + filtros, nuevo pedido, detalle
     picking/                 pedidos por preparar, picking guiado
     incidencias/             formulario rápido de incidencia
+    reservas/                apartados de 48 h y stock comprometido
+  core/indicadores.dart      cálculo de IND-01 a IND-05 (funciones puras, probadas)
 test/                        pruebas de validaciones, flujo completo y pantallas
 ```
 
