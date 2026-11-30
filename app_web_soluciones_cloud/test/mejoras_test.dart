@@ -346,6 +346,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // El modo demo simula 350 ms de red al leer el catálogo.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     for (final titulo in [
       'Productividad',

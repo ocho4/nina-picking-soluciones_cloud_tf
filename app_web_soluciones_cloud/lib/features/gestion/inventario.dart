@@ -109,6 +109,7 @@ class _InventarioState extends State<Inventario> {
           p.codigo,
           p.categoria.trim(),
           p.ubicacionId,
+          if (p.stockReservado > 0) 'Reservado: ${p.stockReservado}',
         ].where((dato) => dato.isNotEmpty).join(' · '),
       ),
       trailing: Column(
@@ -120,9 +121,7 @@ class _InventarioState extends State<Inventario> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           Text(
-            p.stockReservado > 0
-                ? '${p.stock} ${p.unidad} · ${p.stockReservado} reserv.'
-                : '${p.stock} ${p.unidad}',
+            '${p.stock} ${p.unidad}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
