@@ -64,8 +64,17 @@ class _LoginScreenState extends State<LoginScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(children: [
-                  const Icon(Icons.inventory_2_rounded, size: 72, color: Colors.white),
-                  const SizedBox(height: 8),
+                  // Portada: logo de la UPC y logo de la app, lado a lado.
+                  const Row(
+                    key: Key('logo_portada'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _LogoCircular(ruta: 'assets/images/logo_upc.png', etiqueta: 'Logo UPC'),
+                      SizedBox(width: 20),
+                      _LogoCircular(ruta: 'assets/images/logo_app.png', etiqueta: 'Logo Nina Picking'),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   const Text(AppConfig.nombreApp,
                       style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
                   const Text(AppConfig.empresa, style: TextStyle(color: Colors.white70)),
@@ -186,4 +195,21 @@ class _AyudaDemo extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Logo dentro de un círculo blanco para la portada.
+class _LogoCircular extends StatelessWidget {
+  const _LogoCircular({required this.ruta, required this.etiqueta});
+
+  final String ruta;
+  final String etiqueta;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 96,
+    height: 96,
+    padding: const EdgeInsets.all(14),
+    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+    child: Image.asset(ruta, fit: BoxFit.contain, semanticLabel: etiqueta),
+  );
 }
