@@ -109,6 +109,7 @@ class _InventarioState extends State<Inventario> {
           p.codigo,
           p.categoria.trim(),
           p.ubicacionId,
+          if (p.unidad.trim().isNotEmpty) 'Unidad: ${p.unidad.trim()}',
           if (p.stockReservado > 0) 'Reservado: ${p.stockReservado}',
         ].where((dato) => dato.isNotEmpty).join(' · '),
       ),
@@ -121,7 +122,7 @@ class _InventarioState extends State<Inventario> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           Text(
-            '${p.stock} ${p.unidad}',
+            'Disponibles: ${p.disponible}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
